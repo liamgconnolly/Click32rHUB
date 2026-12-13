@@ -31,3 +31,13 @@ def test_dial_and_knobs():
 def test_ignores_other_reports():
     assert decode(KEYS, bytes([0x02, 0x34, 0, 0, 2, 0]), {}) == []
     assert decode(KNOBS, b"\x01", {}) == []
+
+
+def test_roller_frames_captured_on_hardware():
+    # TR-001 run 1 (2026-12-13): 01 2a 04 00 01 02 r1 r2, zero padded to 64 bytes
+    def cap(r1, r2):
+        return bytes([0x01, 0x2A, 0x04, 0x00, 0x01, 0x02, r1, r2]).ljust(64, b"\0")
+    assert decode(ROLLERS, cap(0x01, 0xFF), {}) == ["DOWN"]
+    assert decode(ROLLERS, cap(0x00, 0xFF), {}) == ["UP"]
+    assert decode(ROLLERS, cap(0xFF, 0x01), {}) == ["RIGHT"]
+    assert decode(ROLLERS, cap(0xFF, 0x00), {}) == ["LEFT"]

@@ -96,7 +96,8 @@ def reader(pid, dev, loop, queue, raw_log):
         if not report:
             continue
         t = time.perf_counter_ns()
-        raw_log.write(f"{t} {NAMES[pid]} {report[:16].hex(' ')}\n")
+        n = 6 + report[5] if len(report) >= 6 else len(report)  # header + every value (all 15 keys)
+        raw_log.write(f"{t} {NAMES[pid]} {report[:n].hex(' ')}\n")
         for action in decode(pid, report, state):
             loop.call_soon_threadsafe(queue.put_nowait, (t, NAMES[pid], action))
 
