@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """TR-001 (gate G0) PC proof: MasterHUB input -> LG webOS TV over Wi-Fi.
 
-  python hub2tv.py --tv <TV IP>           run; first run asks you to accept pairing on the TV
-  python hub2tv.py --tv <TV IP> --dry     no TV: print decoded events only
+  uv run hub2tv.py --tv <TV IP>           run; first run asks you to accept pairing on the TV
+  uv run hub2tv.py --dry                 no TV: print decoded events only
 
 Writes press timings to presses.csv. The pairing key goes to tv_key.txt (gitignored, never commit it).
 Quit the official MasterHUB app, HubDeck and OpenMasterHUB first: only one program can drive the hub.
