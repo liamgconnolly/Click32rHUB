@@ -1,0 +1,6 @@
+/build*/
+sdkconfig
+sdkconfig.old
+/tinyusb/
+managed_components/
+dependencies.lock
