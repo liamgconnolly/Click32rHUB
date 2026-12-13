@@ -25,14 +25,20 @@ NAMES = {KEYS: "keys", DIAL: "dial", KNOBS: "knobs", ROLLERS: "rollers"}
 SOFTWARE_MODE = {KEYS: [0x03, 0x3A, 0x01], DIAL: [0x03, 0x49, 0x01]}
 FEATURE_LEN = 32  # report id + 31 bytes
 
-# Draft button map (F10, for Liam to change). Keys: index 0 is top-left, 5 per row.
+# Draft button map (F10, for Liam to change). Keys: index 0 is top-left as you look at the hub, 5 per row.
+ROTATED_180 = True  # keys module sits upside down in Liam's base: its own key 0 is at his bottom-right
 KEY_MAP = {
     0: "HOME", 1: "UP", 2: "BACK", 3: "VOLUMEUP", 4: "MUTE",
     5: "LEFT", 6: "ENTER", 7: "RIGHT", 8: "VOLUMEDOWN",
     11: "DOWN",
 }
 KEY_COLOUR = {"HOME": (0, 80, 255), "BACK": (255, 120, 0), "ENTER": (0, 200, 0), "MUTE": (255, 0, 0)}
-NAV_COLOUR, VOL_COLOUR = (255, 255, 255), (160, 0, 255)
+NAV_COLOUR, VOL_COLOUR = (255, 255, 255), (255, 0, 255)  # (160, 0, 255) showed as plain blue on the keys
+
+
+def view(i):
+    """Module key index <-> index as seen by the user (the 180 degree turn is its own inverse)."""
+    return 14 - i if ROTATED_180 else i
 
 
 def decode(pid, report, state):
@@ -44,7 +50,7 @@ def decode(pid, report, state):
     if pid == KEYS and tag == 0x34 and event == 0x02:
         old = state.get("keys", [0] * count)
         state["keys"] = vals
-        return [KEY_MAP[i] for i, v in enumerate(vals) if v and not old[i] and i in KEY_MAP]
+        return [KEY_MAP[view(i)] for i, v in enumerate(vals) if v and not old[i] and view(i) in KEY_MAP]
     if pid == DIAL and tag == 0x44:
         if event == 0x03 and vals:
             return ["VOLUMEUP" if vals[0] == 0 else "VOLUMEDOWN"]
@@ -79,7 +85,7 @@ def open_modules():
     if KEYS in mods:
         for idx, name in KEY_MAP.items():
             r, g, b = KEY_COLOUR.get(name, VOL_COLOUR if "VOLUME" in name else NAV_COLOUR)
-            mods[KEYS].send_feature_report(bytes([0x03, 0x37, idx, r, g, b]).ljust(FEATURE_LEN, b"\0"))
+            mods[KEYS].send_feature_report(bytes([0x03, 0x37, view(idx), r, g, b]).ljust(FEATURE_LEN, b"\0"))
     return mods
 
 

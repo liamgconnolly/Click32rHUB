@@ -1,4 +1,4 @@
-from hub2tv import DIAL, KEYS, KNOBS, ROLLERS, decode
+from hub2tv import DIAL, KEYS, KNOBS, ROLLERS, decode, view
 
 
 def frame(tag, event, vals):
@@ -8,7 +8,7 @@ def frame(tag, event, vals):
 def test_keys_rising_edge_only():
     s = {}
     down = [0] * 15
-    down[1] = 1
+    down[view(1)] = 1  # second key from the left in the top row, as seen by the user
     assert decode(KEYS, frame(0x34, 0x02, down), s) == ["UP"]
     assert decode(KEYS, frame(0x34, 0x02, down), s) == []  # held, no repeat
     assert decode(KEYS, frame(0x34, 0x02, [0] * 15), s) == []  # release
