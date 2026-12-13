@@ -32,6 +32,17 @@ Windows: same commands in the "ESP-IDF 6.1 CMD" or PowerShell prompt from the ES
 
 `-DTINYUSB_PATH=/some/other/tinyusb` uses a checkout elsewhere.
 
+VSCodium / VS Code (Espressif's ESP-IDF extension, `espressif.esp-idf-extension`, from Open VSX or the Marketplace):
+1. Install the extension, run **ESP-IDF: Configure ESP-IDF Extension**, choose **Express**, ESP-IDF **v6.1.1**.
+2. Clone TinyUSB into this folder at the commit above (the two `git` lines).
+3. **File > Open Folder** on this folder (`firmware/tr003_hub_probe`, not the repo root).
+4. Status bar: set target **esp32s3**, then **Build** (wrench icon).
+5. To flash, put the board in the ROM bootloader (below), pick its port in the status bar, set the flash
+   method to **UART**, press **Flash** (lightning icon). Open the UART log with any serial terminal on the
+   CP2102 port at 115200 (the extension's **Monitor** works if pointed at that port).
+
+PlatformIO is not used: its ESP32 platform does not ship ESP-IDF 6.1, which this TinyUSB host build needs.
+
 ## Flash
 
 The native USB-C port runs the USB host, so the firmware hides it from the PC. To flash, put the
