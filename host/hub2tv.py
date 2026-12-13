@@ -64,9 +64,9 @@ def decode(pid, report, state):
         if event == 0x03:
             return [("PLAYPAUSE", "CLICK", "CLICK")[i] for i, v in enumerate(vals[:3]) if v == 1][:1]
     if pid == ROLLERS and tag == 0x2A and event == 0x01:  # not in the fitted layout; PC test only
-        # shortcut: roller direction encoding is undocumented; assumed like knobs. TR-001 logs raw to confirm.
+        # Like knobs: 0xFF none, 1 one way, 0 the other (seen on hardware 2026-12-13).
         pairs = [("DOWN", "UP"), ("RIGHT", "LEFT")]
-        return [pairs[i][0] if v == 1 else pairs[i][1] for i, v in enumerate(vals[:2]) if v not in (0, 0xFF)]
+        return [pairs[i][0] if v == 1 else pairs[i][1] for i, v in enumerate(vals[:2]) if v != 0xFF]
     return []
 
 

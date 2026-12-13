@@ -24,7 +24,8 @@ def test_dial_and_knobs():
     assert decode(KNOBS, frame(0x2A, 0x00, [0xFF, 0xFF, 1]), {}) == ["MOVE_DOWN"]
     assert decode(KNOBS, frame(0x2A, 0x03, [1, 0, 0]), {}) == ["PLAYPAUSE"]
     assert decode(KNOBS, frame(0x2A, 0x03, [0, 1, 0]), {}) == ["CLICK"]
-    assert decode(ROLLERS, frame(0x2A, 0x01, [1, 0]), {}) == ["DOWN"]
+    assert decode(ROLLERS, frame(0x2A, 0x01, [1, 0xFF]), {}) == ["DOWN"]
+    assert decode(ROLLERS, frame(0x2A, 0x01, [0xFF, 0]), {}) == ["LEFT"]
 
 
 def test_ignores_other_reports():
