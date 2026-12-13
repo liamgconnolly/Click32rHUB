@@ -1,0 +1,3 @@
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+# The native USB port is reserved for the MasterHUB host later
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y

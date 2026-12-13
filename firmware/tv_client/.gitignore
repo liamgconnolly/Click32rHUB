@@ -1,0 +1,8 @@
+/build*/
+sdkconfig
+sdkconfig.old
+/esp-protocols/
+managed_components/
+dependencies.lock
+/test/test_proto
+/cJSON/
