@@ -1,0 +1,30 @@
+from hub2tv import DIAL, KEYS, KNOBS, ROLLERS, decode
+
+
+def frame(tag, event, vals):
+    return bytes([0x01, tag, 0, 0, event, len(vals), *vals])
+
+
+def test_keys_rising_edge_only():
+    s = {}
+    down = [0] * 15
+    down[1] = 1
+    assert decode(KEYS, frame(0x34, 0x02, down), s) == ["UP"]
+    assert decode(KEYS, frame(0x34, 0x02, down), s) == []  # held, no repeat
+    assert decode(KEYS, frame(0x34, 0x02, [0] * 15), s) == []  # release
+
+
+def test_dial_and_knobs():
+    assert decode(DIAL, frame(0x44, 0x03, [0]), {}) == ["VOLUMEUP"]
+    assert decode(DIAL, frame(0x44, 0x03, [1]), {}) == ["VOLUMEDOWN"]
+    assert decode(DIAL, frame(0x44, 0x04, [1]), {}) == ["MUTE"]
+    assert decode(DIAL, frame(0x44, 0x04, [0]), {}) == []
+    assert decode(KNOBS, frame(0x2A, 0x00, [1, 0xFF, 0xFF]), {}) == ["RIGHT"]
+    assert decode(KNOBS, frame(0x2A, 0x00, [0xFF, 0, 0xFF]), {}) == ["UP"]
+    assert decode(KNOBS, frame(0x2A, 0x03, [0, 1, 0]), {}) == ["ENTER"]
+    assert decode(ROLLERS, frame(0x2A, 0x01, [1, 0]), {}) == ["DOWN"]
+
+
+def test_ignores_other_reports():
+    assert decode(KEYS, bytes([0x02, 0x34, 0, 0, 2, 0]), {}) == []
+    assert decode(KNOBS, b"\x01", {}) == []

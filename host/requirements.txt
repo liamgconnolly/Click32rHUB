@@ -1,0 +1,2 @@
+hidapi>=0.14
+aiowebostv>=2.0.3
