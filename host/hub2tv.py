@@ -51,12 +51,13 @@ def decode(pid, report, state):
         if event == 0x04 and vals and vals[0] == 1:
             return ["MUTE"]
     if pid == KNOBS and tag == 0x2A:
+        # Knob 1: rewind / fast-forward, press play/pause. Knobs 2 and 3: pointer X / Y, press click.
         if event == 0x00:  # turn: 0xFF none, 1 clockwise, anything else counter-clockwise
-            pairs = [("RIGHT", "LEFT"), ("DOWN", "UP"), ("VOLUMEUP", "VOLUMEDOWN")]
+            pairs = [("FASTFORWARD", "REWIND"), ("MOVE_RIGHT", "MOVE_LEFT"), ("MOVE_DOWN", "MOVE_UP")]
             return [pairs[i][0] if v == 1 else pairs[i][1] for i, v in enumerate(vals[:3]) if v != 0xFF]
         if event == 0x03:
-            return ["ENTER" for v in vals[:3] if v == 1][:1]
-    if pid == ROLLERS and tag == 0x2A and event == 0x01:
+            return [("PLAYPAUSE", "CLICK", "CLICK")[i] for i, v in enumerate(vals[:3]) if v == 1][:1]
+    if pid == ROLLERS and tag == 0x2A and event == 0x01:  # not in the fitted layout; PC test only
         # shortcut: roller direction encoding is undocumented; assumed like knobs. TR-001 logs raw to confirm.
         pairs = [("DOWN", "UP"), ("RIGHT", "LEFT")]
         return [pairs[i][0] if v == 1 else pairs[i][1] for i, v in enumerate(vals[:2]) if v not in (0, 0xFF)]
@@ -94,8 +95,22 @@ def reader(pid, dev, loop, queue, raw_log):
             loop.call_soon_threadsafe(queue.put_nowait, (t, NAMES[pid], action))
 
 
+POINTER_STEP = 20  # pixels per knob detent; shortcut: fixed step, add acceleration if F7 corner time fails
+MOVES = {"MOVE_RIGHT": (POINTER_STEP, 0), "MOVE_LEFT": (-POINTER_STEP, 0),
+         "MOVE_DOWN": (0, POINTER_STEP), "MOVE_UP": (0, -POINTER_STEP)}
+playing = True  # assume something is playing; first knob-1 press pauses
+
+
 async def send(client, action):
-    if action == "VOLUMEUP":
+    global playing
+    if action in MOVES:
+        await client.move(*MOVES[action])
+    elif action == "CLICK":
+        await client.click()
+    elif action == "PLAYPAUSE":
+        await (client.pause() if playing else client.play())
+        playing = not playing
+    elif action == "VOLUMEUP":
         await client.volume_up()
     elif action == "VOLUMEDOWN":
         await client.volume_down()

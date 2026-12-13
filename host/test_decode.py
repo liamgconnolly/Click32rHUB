@@ -19,9 +19,11 @@ def test_dial_and_knobs():
     assert decode(DIAL, frame(0x44, 0x03, [1]), {}) == ["VOLUMEDOWN"]
     assert decode(DIAL, frame(0x44, 0x04, [1]), {}) == ["MUTE"]
     assert decode(DIAL, frame(0x44, 0x04, [0]), {}) == []
-    assert decode(KNOBS, frame(0x2A, 0x00, [1, 0xFF, 0xFF]), {}) == ["RIGHT"]
-    assert decode(KNOBS, frame(0x2A, 0x00, [0xFF, 0, 0xFF]), {}) == ["UP"]
-    assert decode(KNOBS, frame(0x2A, 0x03, [0, 1, 0]), {}) == ["ENTER"]
+    assert decode(KNOBS, frame(0x2A, 0x00, [1, 0xFF, 0xFF]), {}) == ["FASTFORWARD"]
+    assert decode(KNOBS, frame(0x2A, 0x00, [0xFF, 0, 0xFF]), {}) == ["MOVE_LEFT"]
+    assert decode(KNOBS, frame(0x2A, 0x00, [0xFF, 0xFF, 1]), {}) == ["MOVE_DOWN"]
+    assert decode(KNOBS, frame(0x2A, 0x03, [1, 0, 0]), {}) == ["PLAYPAUSE"]
+    assert decode(KNOBS, frame(0x2A, 0x03, [0, 1, 0]), {}) == ["CLICK"]
     assert decode(ROLLERS, frame(0x2A, 0x01, [1, 0]), {}) == ["DOWN"]
 
 
