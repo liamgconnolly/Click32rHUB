@@ -425,7 +425,7 @@ async def tick(ticks):
         await asyncio.sleep(0.01)
 
 
-playing = True  # assume something is playing; first knob-1 press pauses
+playing = True  # assume something is playing; first knob-3 press pauses
 
 
 vol = {"delta": 0, "batch": None}
