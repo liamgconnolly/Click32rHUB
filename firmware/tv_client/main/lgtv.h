@@ -34,4 +34,5 @@ int lgtv_launch(const char *app_id);
 int lgtv_switch_input(const char *input_id);
 int lgtv_list_apps(void);
 int lgtv_list_inputs(void);
+void lgtv_wol_only(const char *kind); // one WoL kind only: bcast, subnet, unicast or tvnet
 void lgtv_power_on(void);        // Wake-on-LAN (or turnOnScreen when only the screen is off)

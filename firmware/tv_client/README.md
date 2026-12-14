@@ -139,7 +139,8 @@ Settings > General > About This TV / Network).
 | `move <dx> <dy>` / `click` | Pointer move / click |
 | `vol+` `vol-` `mute` | `ssap://audio/volumeUp`, `volumeDown`, `setMute` (toggles from the subscribed mute state) |
 | `ch+` `ch-` | `ssap://tv/channelUp`, `channelDown` |
-| `on` | Wake-on-LAN (3 rounds 100 ms apart to the subnet broadcast, 255.255.255.255 and the TV's IP, for each MAC); if only the screen is off, `turnOnScreen` instead |
+| `on` | Wake-on-LAN (3 rounds 100 ms apart to 255.255.255.255, the subnet broadcast, the TV's IP and the TV's /24 broadcast if different, for each MAC); if only the screen is off, `turnOnScreen` instead |
+| `wol <kind>` | One Wake-on-LAN kind only, to find which wakes the TV: `bcast` (255.255.255.255), `subnet` (this board's subnet broadcast), `unicast` (TV IP), `tvnet` (the TV's /24 broadcast, for a TV on another subnet) |
 | `off` | `ssap://system/turnOff` |
 | `screenoff` / `screenon` | `com.webos.service.tvpower/power/turnOffScreen` / `turnOnScreen` |
 | `apps` / `launch <app id>` | List launch points (id and title) / launch one, e.g. `launch netflix` |

@@ -169,6 +169,7 @@ static void run(char *line) {
   else if (!strcmp(c, "ch+")) lgtv_channel_up();
   else if (!strcmp(c, "ch-")) lgtv_channel_down();
   else if (!strcmp(c, "on")) lgtv_power_on();
+  else if (!strcmp(c, "wol") && *rest) lgtv_wol_only(rest);
   else if (!strcmp(c, "off")) lgtv_power_off();
   else if (!strcmp(c, "screenoff")) lgtv_screen_off();
   else if (!strcmp(c, "screenon")) lgtv_screen_on();

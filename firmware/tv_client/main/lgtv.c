@@ -597,7 +597,10 @@ int lgtv_switch_input(const char *input_id) {
   return send_req(K_PLAIN, "ssap://tv/switchInput", p);
 }
 
-static void wol_send(void) {
+static const char *WOL_NAMES[] = {"bcast", "subnet", "unicast", "tvnet"};
+
+// which: -1 = all kinds, else one index of WOL_NAMES (to find which one wakes the TV)
+static void wol_send(int which) {
   uint8_t macs[4][6];
   int n = 0;
   char list[LGTV_MACS_LEN];
@@ -609,13 +612,20 @@ static void wol_send(void) {
     printf("wol: no TV MAC known; use 'mac aa:bb:cc:dd:ee:ff' or connect once while the TV is on\n");
     return;
   }
-  // Limited broadcast, the subnet's directed broadcast, and unicast to the TV (works while ARP still knows it)
-  uint32_t targets[3] = {INADDR_BROADCAST, 0, 0};
+  // Limited broadcast, our subnet's directed broadcast, unicast to the TV (works while ARP still knows it),
+  // and a directed broadcast to the TV's /24 for a TV on another subnet (routers often drop it)
+  uint32_t targets[4] = {INADDR_BROADCAST, 0, 0, 0};
   esp_netif_ip_info_t ip;
   esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
   if (sta && esp_netif_get_ip_info(sta, &ip) == ESP_OK && ip.ip.addr) targets[1] = ip.ip.addr | ~ip.netmask.addr;
   struct in_addr tv;
-  if (inet_aton(s_ip, &tv)) targets[2] = tv.s_addr;
+  if (inet_aton(s_ip, &tv)) {
+    targets[2] = tv.s_addr;
+    targets[3] = tv.s_addr | htonl(0xFF); // shortcut: assumes the TV's subnet is a /24
+    if (targets[3] == targets[1]) targets[3] = 0; // same subnet: already covered
+  }
+  for (int t = 0; t < 4; t++)
+    if (which >= 0 && t != which) targets[t] = 0;
 
   int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
   if (sock < 0) {
@@ -630,7 +640,7 @@ static void wol_send(void) {
     for (int m = 0; m < n; m++) {
       uint8_t pkt[LGTV_WOL_LEN];
       lgtv_wol_packet(macs[m], pkt);
-      for (int t = 0; t < 3; t++) {
+      for (int t = 0; t < 4; t++) {
         if (!targets[t]) continue;
         struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons(9), .sin_addr.s_addr = targets[t]};
         if (sendto(sock, pkt, sizeof pkt, 0, (struct sockaddr *) &to, sizeof to) == sizeof pkt) sent++;
@@ -638,7 +648,10 @@ static void wol_send(void) {
     }
   }
   close(sock);
-  printf("wol: %d packets sent for %d MAC(s)\n", sent, n);
+  printf("wol: %d packets sent for %d MAC(s) via", sent, n);
+  for (int t = 0; t < 4; t++)
+    if (targets[t]) printf(" %s", WOL_NAMES[t]);
+  printf("\n");
 }
 
 void lgtv_power_on(void) {
@@ -650,6 +663,17 @@ void lgtv_power_on(void) {
     printf("TV is already on\n");
     return;
   }
-  wol_send();
+  wol_send(-1);
   xEventGroupSetBits(s_ev, EV_WAKE); // skip the reconnect backoff
+}
+
+void lgtv_wol_only(const char *kind) {
+  for (int t = 0; t < 4; t++) {
+    if (!strcmp(kind, WOL_NAMES[t])) {
+      wol_send(t);
+      xEventGroupSetBits(s_ev, EV_WAKE);
+      return;
+    }
+  }
+  printf("wol: kind is bcast, subnet, unicast or tvnet\n");
 }
