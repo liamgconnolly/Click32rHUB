@@ -529,7 +529,8 @@ async def connect(client, tries=3):
     KEY_FILE.write_text(client.client_key)
     if client.mac_addresses:
         MAC_FILE.write_text("\n".join(client.mac_addresses.values()))
-    set_tv_on(bool(client.tv_state.is_on))  # the first state callbacks run inside connect(), before it counts as up
+    if client.is_connected():  # the first state callbacks run inside connect(), before it counts as up
+        set_tv_on(bool(client.tv_state.is_on))
     return True
 
 
@@ -544,22 +545,31 @@ async def tv_answers(host):
     return True
 
 
+REFUSED_OFF_S = 10  # port open but every handshake refused (1008) this long = Active Standby, i.e. off
+
+
 async def watch_tv(client):
-    """Off = the TV answers nothing on its port. While it answers but our socket is down, retry every second;
-    while it is off, poll every 5 s so a TV switched on with its own remote is picked up."""
+    """Decide on/off while our socket is down. Nothing on the port = off (deep standby). Port open but every
+    handshake refused (CLOSE 1008) = Active Standby after power_off, also off, once it lasts REFUSED_OFF_S;
+    an on TV refuses only for a few seconds after a hard-killed client, so the state is held until then.
+    Retries every second while the port answers, every 5 s otherwise; a handshake that works means on."""
+    refused_since = None
     while True:
         if client.is_connected():
+            refused_since = None
             set_tv_on(bool(client.tv_state.is_on))
             await asyncio.sleep(5)
             continue
         answers = await tv_answers(client.host)
         if not answers:
+            refused_since = None
             set_tv_on(False)
-        elif await connect(client, tries=1):
-            set_tv_on(bool(client.tv_state.is_on))
-        else:
-            set_tv_on(True)  # on, but still refusing the handshake: keep the normal keypad
-        await asyncio.sleep(1 if answers else 5)
+        elif not await connect(client, tries=1):
+            refused_since = refused_since or time.monotonic()
+            if time.monotonic() - refused_since > REFUSED_OFF_S:
+                set_tv_on(False)
+        settling = answers and (refused_since is None or time.monotonic() - refused_since <= REFUSED_OFF_S)
+        await asyncio.sleep(1 if settling else 5)
 
 
 async def power(client):

@@ -187,7 +187,38 @@ def test_connect_shows_tv_on_without_a_later_state_event(tmp_path, monkeypatch):
 
     async def connect():
         pass  # state callbacks already ran inside here in real life; none come afterwards
-    client = types.SimpleNamespace(connect=connect, client_key="k", mac_addresses={},
+    client = types.SimpleNamespace(connect=connect, client_key="k", mac_addresses={}, is_connected=lambda: True,
                                    tv_state=types.SimpleNamespace(is_on=True))
     assert asyncio.run(hub2tv.connect(client)) and hub2tv.tv_on[0]
+    hub2tv.tv_on[0] = False
+
+
+def test_refused_handshakes_mean_off_after_10_s(monkeypatch):
+    import asyncio
+    import types
+    import hub2tv
+    clock, log = [0.0], []
+
+    async def answers(host):
+        return True  # Active Standby: port 3001 open
+
+    async def refused(client, tries=3):
+        return False  # every handshake gets CLOSE 1008
+
+    async def sleep(s):
+        clock[0] += s
+        log.append((clock[0], hub2tv.tv_on[0]))
+        if clock[0] > 20:
+            raise asyncio.CancelledError
+    monkeypatch.setattr(hub2tv, "tv_answers", answers)
+    monkeypatch.setattr(hub2tv, "connect", refused)
+    monkeypatch.setattr(hub2tv.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(hub2tv.asyncio, "sleep", sleep)
+    hub2tv.tv_on[0] = True
+    client = types.SimpleNamespace(is_connected=lambda: False, host="tv")
+    try:
+        asyncio.run(hub2tv.watch_tv(client))
+    except asyncio.CancelledError:
+        pass
+    assert all(on for t, on in log if t <= 10) and not log[-1][1]  # held for 10 s, then off
     hub2tv.tv_on[0] = False
