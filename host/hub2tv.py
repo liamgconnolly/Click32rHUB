@@ -140,15 +140,16 @@ async def main(args):
         await client.connect()
         key_file.write_text(client.client_key)
     loop, queue = asyncio.get_running_loop(), asyncio.Queue()
-    raw_log = open("raw_reports.log", "a", buffering=1)
-    for pid, dev in mods.items():
-        threading.Thread(target=reader, args=(pid, dev, loop, queue, raw_log), daemon=True).start()
-    with open("presses.csv", "a", newline="") as f:
+    # Block-buffered files: a flush per line stalled the readers in fast spins (up to 235 ms on Windows).
+    with open("raw_reports.log", "a") as raw_log, open("presses.csv", "a", newline="") as f:
+        for pid, dev in mods.items():
+            threading.Thread(target=reader, args=(pid, dev, loop, queue, raw_log), daemon=True).start()
         out = csv.writer(f)
         if f.tell() == 0:
-            out.writerow(["t_event_ns", "module", "action", "t_ack_ns", "latency_ms", "error"])
+            out.writerow(["t_event_ns", "module", "action", "t_dequeue_ns", "t_ack_ns", "latency_ms", "error"])
         while True:
             t, module, action = await queue.get()
+            t_dq = time.perf_counter_ns()  # t_dq - t = time waiting in the queue behind earlier events
             err = ""
             if client:
                 try:
@@ -156,9 +157,8 @@ async def main(args):
                 except Exception as e:  # log and keep going: a dropped press is a measured failure, not a crash
                     err = repr(e)
             ack = time.perf_counter_ns()
-            out.writerow([t, module, action, ack, round((ack - t) / 1e6, 1), err])
-            f.flush()
-            print(f"{module:8} {action:11} {(ack - t) / 1e6:6.1f} ms {err}")
+            out.writerow([t, module, action, t_dq, ack, round((ack - t) / 1e6, 1), err])
+            print(f"{module:8} {action:11} {(ack - t) / 1e6:6.1f} ms (queued {(t_dq - t) / 1e6:.1f}) {err}")
 
 
 if __name__ == "__main__":
