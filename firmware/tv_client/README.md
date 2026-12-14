@@ -88,9 +88,8 @@ idf.py -B build_qtpy -DSDKCONFIG=build_qtpy/sdkconfig -DSDKCONFIG_DEFAULTS="sdkc
 idf.py -B build_qtpy -p COM7 flash monitor
 ```
 (use the COM port Windows shows for the board). No boot button needed while this firmware runs; if a flash ever
-fails, hold BOOT, tap RESET, release BOOT and flash again. In VSCodium, add `-DSDKCONFIG_DEFAULTS=...` and
-`-DSDKCONFIG=...` under the extension's build flags setting (`idf.cmakeCompilerArgs`), or use the
-ESP-IDF terminal with the commands above. This build cannot host the MasterHUB (the port is the console).
+fails, hold BOOT, tap RESET, release BOOT and flash again. In VSCodium, run the commands above in the
+extension's ESP-IDF terminal (**ESP-IDF: Open ESP-IDF Terminal**). This build cannot host the MasterHUB (the port is the console).
 
 ## Flash
 
