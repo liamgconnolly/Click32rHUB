@@ -101,6 +101,36 @@ def app_jpeg(title, png, rotate_180=False):
     return buf.getvalue()
 
 
+def dial_jpeg(volume, muted, colour, play_state=None, app_png=None):
+    """240x240 round dial screen: volume as an arc (270 degrees) and a number, mute, play state, app icon."""
+    img = Image.new("RGB", (240, 240), (0, 0, 0))
+    d = ImageDraw.Draw(img)
+    box = [14, 14, 226, 226]
+    d.arc(box, 135, 405, fill=(45, 45, 50), width=14)
+    if volume is not None:
+        d.arc(box, 135, 135 + 270 * max(0, min(100, volume)) / 100, fill=(90, 90, 90) if muted else colour, width=14)
+    text = "--" if volume is None else str(volume)
+    d.text((120, 122), text, font=_font(72), fill=(120, 120, 120) if muted else WHITE, anchor="mm")
+    d.text((120, 178), "MUTE" if muted else "VOLUME", font=_font(18),
+           fill=(230, 30, 30) if muted else (160, 160, 160), anchor="mm")
+    if play_state in ("playing", "paused"):  # streaming apps expose no position, only play state
+        if play_state == "paused":
+            d.rectangle([104, 200, 113, 222], fill=WHITE)
+            d.rectangle([127, 200, 136, 222], fill=WHITE)
+        else:
+            d.polygon([(108, 200), (108, 222), (134, 211)], fill=WHITE)
+    if app_png:
+        try:
+            icon = Image.open(io.BytesIO(app_png)).convert("RGBA")
+            icon.thumbnail((44, 44))
+            img.paste(icon, ((240 - icon.width) // 2, 34 + (44 - icon.height) // 2), icon)
+        except Exception:
+            pass
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=85, progressive=False)
+    return buf.getvalue()
+
+
 def blank():
     buf = io.BytesIO()
     Image.new("RGB", (SIZE, SIZE), (0, 0, 0)).save(buf, "JPEG", quality=90)

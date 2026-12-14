@@ -140,3 +140,13 @@ def test_recent_apps_and_layout():
     assert len(recent) == len(APP_KEYS) and recent[0] == "app9"
     map_apps(recent)
     assert KEY_MAP[3] == "APP:app9" and KEY_MAP[0] == "POWER" and KEY_MAP[12] == "BACK"
+
+
+def test_dial_screen_is_a_240px_baseline_jpeg():
+    from PIL import Image
+    import io
+    data = icons.dial_jpeg(37, False, (229, 9, 20), "playing")
+    img = Image.open(io.BytesIO(data))
+    assert img.size == (240, 240) and not img.info.get("progressive")
+    pkts = image_packets(0, data, 0x45)
+    assert pkts[0][:2] == b"\x02\x45" and b"".join(p[8:8 + (p[4] | p[5] << 8)] for p in pkts) == data

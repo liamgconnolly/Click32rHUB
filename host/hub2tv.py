@@ -58,13 +58,14 @@ def map_apps(recent):
 OUT_LEN, CHUNK = 320, 312  # keys output report (incl. report id) and JPEG bytes per packet
 
 
-def image_packets(idx, data):
-    """Key image upload: output report 02 36 seq(LE16) len(LE16) key last + JPEG chunk (hubdeck PROTOCOL.md)."""
+def image_packets(idx, data, cmd=0x36):
+    """Image upload: output report 02 <cmd> seq(LE16) len(LE16) idx last + JPEG chunk (hubdeck PROTOCOL.md).
+    cmd 0x36 = one 72x72 key, 0x45 = the dial's 240x240 screen (idx 0)."""
     pkts = []
     for seq, off in enumerate(range(0, len(data), CHUNK)):
         part = data[off:off + CHUNK]
         last = off + CHUNK >= len(data)
-        hdr = bytes([0x02, 0x36, seq & 0xFF, seq >> 8, len(part) & 0xFF, len(part) >> 8, idx, int(last)])
+        hdr = bytes([0x02, cmd, seq & 0xFF, seq >> 8, len(part) & 0xFF, len(part) >> 8, idx, int(last)])
         pkts.append((hdr + part).ljust(OUT_LEN, b"\0"))
     return pkts
 
@@ -163,18 +164,23 @@ def led_worker():
     events = {0: [], 1: [], 2: []}  # per knob: recent event times
     shown, sent = {0: 0.0, 1: 0.0, 2: 0.0}, {0: None, 1: None, 2: None}  # eased level, last colour written
 
-    def out_keys(pkt):
-        dev = handles.get(KEYS)
+    def write_to(pid, pkt):
+        dev = handles.get(pid)
         if dev is None:
-            path = next((d["path"] for d in hid.enumerate(VID, KEYS)), None)
+            path = next((d["path"] for d in hid.enumerate(VID, pid)), None)
             if path is None:
                 return
-            dev = handles[KEYS] = hid.device()
+            dev = handles[pid] = hid.device()
             dev.open_path(path)
         try:
             dev.write(pkt)
         except OSError:
-            handles.pop(KEYS).close()
+            handles.pop(pid).close()
+
+    def out_keys(pkt):
+        write_to(KEYS, pkt)
+
+    dial, dial_sent, dial_at = None, None, 0.0  # latest dial state, last one drawn, when
 
     def out(pid, cmd, idx, *vals):
         dev = handles.get(pid)
@@ -210,6 +216,15 @@ def led_worker():
             sent = {i: None for i in sent}  # repaint lit rings in the new colour
         elif kind == "keys":
             paint_keys(out_keys, arg)
+        elif kind == "dial":
+            dial = arg
+        if dial is not None and dial != dial_sent and now - dial_at >= 0.1:  # newest state, 10 frames/s at most
+            import icons
+            vol, muted, play, app_id = dial
+            data = icons.dial_jpeg(vol, muted, colour, play, app_info.get(app_id, (None, None))[1])
+            for pkt in image_packets(0, data, 0x45):
+                write_to(DIAL, pkt)
+            dial_sent, dial_at = dial, now
         for i in events:
             events[i] = [t for t in events[i] if now - t <= KNOB_WINDOW_S]
             shown[i] = knob_step(shown[i], knob_target(events[i], now))
@@ -448,6 +463,8 @@ async def main(args):
                 on_state.last = state.current_app_id
                 leds.put(("app", state.current_app_id))
                 changed |= remember_app(recent, state.current_app_id)
+            play = next((m.get("playState") for m in state.media_state or []), None)
+            leds.put(("dial", (state.volume, bool(state.muted), play, state.current_app_id)))
             if changed:
                 RECENT_FILE.write_text("\n".join(recent))
                 map_apps(recent)
