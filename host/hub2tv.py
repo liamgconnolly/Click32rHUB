@@ -71,6 +71,16 @@ def hold_ns(name):
     return HOLD_NS.get(name)
 
 
+def set_tv_on(on):
+    """Repaint for the TV's state when it changes; while off, only POWER shows and works."""
+    if on != tv_on[0]:
+        tv_on[0] = on
+        if not on and page["n"]:
+            show_page(0)
+        leds.put(("tv", on))
+        print("TV on" if on else "TV off: keypad shows POWER only")
+
+
 def show_page(n):
     page["n"] = n
     for idx, name in PAGES[n].items():
@@ -224,7 +234,13 @@ def led_worker():
     events = {0: [], 1: [], 2: []}  # per knob: recent event times
     shown, sent = {0: 0.0, 1: 0.0, 2: 0.0}, {0: None, 1: None, 2: None}  # eased level, last colour written
 
-    light = 1.0  # HUB DIM: LED scale, 1.0 at the default level
+    light, level = 1.0, SCREEN_LEVEL  # HUB DIM: LED scale (1.0 at the default level), screen percent
+
+    def lit():
+        return light if tv_on[0] else 0.0  # TV off: LEDs dark
+
+    def dial_backlight(percent):
+        write_to(DIAL, bytes([0x03, BACKLIGHT[DIAL], percent]).ljust(FEATURE_LEN, b"\0"), feature=True)
 
     def write_to(pid, pkt, feature=False):
         dev = handles.get(pid)
@@ -274,16 +290,16 @@ def led_worker():
             events[arg].append(now)
         elif kind == "app":
             colour = app_colour(arg)
-            out(BASE, 0x2D, 0, *scale(colour, min(1.0, BASE_LEVEL * light)))
+            out(BASE, 0x2D, 0, *scale(colour, min(1.0, BASE_LEVEL * lit())))
             sent = {i: None for i in sent}  # repaint lit rings in the new colour
         elif kind == "keys":
             paint_keys(out_keys, arg)
         elif kind == "dim":  # key pixels, dial backlight, LEDs
             import icons
-            icons.KEY_LEVEL, light = arg / 100, arg / SCREEN_LEVEL
+            icons.KEY_LEVEL, light, level = arg / 100, arg / SCREEN_LEVEL, arg
             paint_keys(out_keys, range(15))
-            write_to(DIAL, bytes([0x03, BACKLIGHT[DIAL], arg]).ljust(FEATURE_LEN, b"\0"), feature=True)
-            out(BASE, 0x2D, 0, *scale(colour, min(1.0, BASE_LEVEL * light)))
+            dial_backlight(level)
+            out(BASE, 0x2D, 0, *scale(colour, min(1.0, BASE_LEVEL * lit())))
             sent = {i: None for i in sent}
         elif kind == "ready":  # our handle to a replugged module is stale; reopen it on the next write
             if arg in handles:
@@ -293,16 +309,27 @@ def led_worker():
             elif arg == KNOBS:
                 sent = {i: None for i in sent}
             elif arg == BASE:
-                out(BASE, 0x2D, 0, *scale(colour, min(1.0, BASE_LEVEL * light)))
+                out(BASE, 0x2D, 0, *scale(colour, min(1.0, BASE_LEVEL * lit())))
         elif kind == "reset":  # drop every handle; readers reopen theirs, ours reopen on next write
             for dev in handles.values():
                 dev.close()
             handles.clear()
             time.sleep(1.5)  # readers re-send software mode (~1.2 s) before the dial is drawn again
             dial_sent, sent = None, {i: None for i in sent}
+        elif kind == "tv":  # TV switched off or on: off leaves only the POWER key lit
+            import icons
+            paint_keys(out_keys, range(15))
+            if arg:
+                dial_backlight(level)
+            else:
+                for pkt in image_packets(0, icons.dial_off(), 0x45):
+                    write_to(DIAL, pkt)
+                dial_backlight(10)  # lowest safe level: 0 can wedge the dial
+            out(BASE, 0x2D, 0, *scale(colour, min(1.0, BASE_LEVEL * lit())))
+            dial_sent, sent = None, {i: None for i in sent}
         elif kind == "dial":
             dial = arg
-        if dial is not None and dial != dial_sent and now - dial_at >= 0.1:  # newest state, 10 frames/s at most
+        if tv_on[0] and dial is not None and dial != dial_sent and now - dial_at >= 0.1:  # newest state, 10 frames/s at most
             import icons
             vol, muted, play, app_id = dial
             data = icons.dial_jpeg(vol, muted, colour, play, app_info.get(app_id, (None, None))[1])
@@ -312,7 +339,7 @@ def led_worker():
         for i in events:
             events[i] = [t for t in events[i] if now - t <= KNOB_WINDOW_S]
             shown[i] = knob_step(shown[i], knob_target(events[i], now))
-            rgb = scale(colour, min(1.0, shown[i] * light) ** GAMMA)
+            rgb = scale(colour, min(1.0, shown[i] * lit()) ** GAMMA)
             if rgb != sent[i]:
                 out(KNOBS, 0x2D, i, *rgb)
                 sent[i] = rgb
@@ -325,7 +352,9 @@ def paint_keys(write, idxs):
     import icons
     for idx in idxs:
         name = KEY_MAP.get(idx)
-        if name and name.startswith("APP:"):
+        if not tv_on[0]:
+            data = icons.jpeg("POWER", ROTATED_180, "TURN ON", icons.STANDBY_BG) if name == "POWER" else icons.blank()
+        elif name and name.startswith("APP:"):
             title, png = app_info.get(name[4:], (APP_NAME.get(name[4:], name[4:]), None))
             data = icons.app_jpeg(title, png, ROTATED_180)
         else:
@@ -502,6 +531,17 @@ async def connect(client, tries=3):
     return True
 
 
+async def watch_tv(client):
+    """In standby the TV answers nothing and sends no last state, so poll: a dropped socket means off,
+    and a TV switched on with its own remote is picked up within ~5 s."""
+    while True:
+        await asyncio.sleep(5)
+        if not client.is_connected():
+            set_tv_on(False)
+            if await connect(client, tries=1):
+                set_tv_on(bool(client.tv_state.is_on))
+
+
 async def power(client):
     """POWER key: off when the TV is on, else Wake-on-LAN by every route, then reconnect."""
     if client.is_connected() and client.tv_state.is_on:
@@ -599,7 +639,7 @@ async def main(args):
             if state.apps and not app_info:  # first launch point list
                 await load_app_info(args.tv, state.apps)
                 leds.put(("keys", APP_KEYS))
-            tv_on[0] = bool(state.is_on)
+            set_tv_on(bool(state.is_on) and client.is_connected())
             inputs = state.inputs or {}
             live = {"INPUT": inputs.get(state.current_app_id, {}).get("label", "TV")[:10].upper(),
                     "SOUNDOUT": SOUND_OUTPUTS.get(state.sound_output, str(state.sound_output or "--"))[:10].upper(),
@@ -616,6 +656,9 @@ async def main(args):
         on_state.last = None
         await client.register_state_update_callback(on_state)
         await connect(client)
+        leds.put(("tv", tv_on[0]))  # a TV that is off at start: POWER-only keypad, dark dial and LEDs
+    else:
+        tv_on[0] = True  # --dry: no TV, show the normal keypad
     loop, queue = asyncio.get_running_loop(), asyncio.Queue()
     # print() blocks when stdout is a pipe that is read in batches (uv run relays it): 90-107 ms stalls.
     console = thread_queue.SimpleQueue()
@@ -630,6 +673,7 @@ async def main(args):
         for th in threads:
             th.start()
         ticker = asyncio.create_task(tick(ticks))
+        watcher = asyncio.create_task(watch_tv(client)) if client else None
         print("waiting for modules (quit any other hub app if none show up)")
         out = csv.writer(f)
         if f.tell() == 0:
@@ -656,6 +700,8 @@ async def main(args):
                     if page["n"] and time.monotonic() - page["used"] > PAGE_IDLE_S:
                         show_page(0)
                     continue
+                if client and not tv_on[0] and action != "POWER":
+                    continue  # TV off: the other keys and knobs do nothing
                 if local(action):
                     console.put(f"{module:8} {action:11} page {page['n']}")
                     continue

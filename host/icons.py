@@ -25,6 +25,7 @@ LABEL = {"POWER": ("POWER", "ON  OFF"), "UP": ("UP", ""), "DOWN": ("DOWN", ""), 
 
 KEY_LEVEL = 1.0  # the keys module ignores its backlight command, so key images are dimmed instead
 PAGE_BG = (34, 34, 36)  # keys that change on the MORE page
+STANDBY_BG = (52, 66, 82)  # the POWER key while the TV is off: cool blue-grey
 
 
 def _level(img):
@@ -227,6 +228,13 @@ def dial_jpeg(volume, muted, colour, play_state=None, app_png=None):
     img = img.rotate(-90)  # the dial's panel is mounted a quarter turn anticlockwise
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=85, progressive=False)
+    return buf.getvalue()
+
+
+def dial_off():
+    """Dial screen while the TV is off: black."""
+    buf = io.BytesIO()
+    Image.new("RGB", (240, 240), (0, 0, 0)).save(buf, "JPEG", quality=85, progressive=False)
     return buf.getvalue()
 
 
