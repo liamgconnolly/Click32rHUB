@@ -84,3 +84,24 @@ def test_volume_steps_coalesce_into_one_set_volume():
 
     calls = asyncio.run(spin())
     assert calls == [16]  # six steps queued before the first send: one set_volume to 10 + 6
+
+
+def test_hold_right_repeats_until_release():
+    from hub2tv import key_repeats
+    ms = 1_000_000
+    right = [k for k, v in KEY_MAP.items() if v == "RIGHT"][0]
+    s, down = {}, [0] * 15
+    down[view(right)] = 1
+    assert decode(KEYS, frame(0x34, 0x02, down), s) == ["RIGHT"]
+    assert key_repeats(s, 0) == []  # armed
+    assert key_repeats(s, 399 * ms) == []
+    assert key_repeats(s, 400 * ms) == ["RIGHT"]
+    assert key_repeats(s, 450 * ms) == []
+    assert key_repeats(s, 500 * ms) == ["RIGHT"]
+    decode(KEYS, frame(0x34, 0x02, [0] * 15), s)
+    assert key_repeats(s, 600 * ms) == []  # released
+    ok = [k for k, v in KEY_MAP.items() if v == "ENTER"][0]
+    down = [0] * 15
+    down[view(ok)] = 1
+    decode(KEYS, frame(0x34, 0x02, down), s)
+    assert key_repeats(s, 0) == [] and key_repeats(s, 10_000 * ms) == []  # OK never repeats

@@ -81,6 +81,27 @@ def decode(pid, report, state):
     return []
 
 
+REPEAT = {"UP", "DOWN", "LEFT", "RIGHT", "VOLUMEUP", "VOLUMEDOWN"}  # hold to repeat, like a TV remote
+REPEAT_DELAY_NS, REPEAT_EVERY_NS = 400_000_000, 100_000_000
+
+
+def key_repeats(state, now):
+    """Actions due from held keys. Call after each keys report and on read timeouts; `state` is decode()'s."""
+    nxt = state.setdefault("next", {})
+    held = {i for i, v in enumerate(state.get("keys", [])) if v and KEY_MAP.get(view(i)) in REPEAT}
+    for i in list(nxt):
+        if i not in held:
+            del nxt[i]
+    due = []
+    for i in held:
+        if i not in nxt:
+            nxt[i] = now + REPEAT_DELAY_NS  # just pressed: decode() already sent the first step
+        elif now >= nxt[i]:
+            due.append(KEY_MAP[view(i)])
+            nxt[i] += REPEAT_EVERY_NS
+    return due
+
+
 def open_module(pid):
     """Open and initialise one module; None if it is not plugged in. Re-run after every replug."""
     path = next((d["path"] for d in hid.enumerate(VID, pid)), None)
@@ -120,7 +141,7 @@ def reader(pid, loop, queue, raw_log):
             print(f"{NAMES[pid]}: ready")
             state = {}
         try:
-            report = bytes(dev.read(64, 200))
+            report = bytes(dev.read(64, 20 if state.get("next") else 200))
         except OSError as e:
             if STOP.is_set():
                 break
@@ -129,13 +150,18 @@ def reader(pid, loop, queue, raw_log):
             dev = None
             STOP.wait(0.5)  # Ctrl+C also breaks reads: give main time to set STOP before any reopen
             continue
+        t = time.perf_counter_ns()
+        if pid == KEYS:
+            for action in key_repeats(state, t) if not report else []:
+                loop.call_soon_threadsafe(queue.put_nowait, (t, NAMES[pid], action))
         if not report:
             continue
-        t = time.perf_counter_ns()
         n = 6 + report[5] if len(report) >= 6 else len(report)  # header + every value (all 15 keys)
         raw_log.write(f"{t} {NAMES[pid]} {report[:n].hex(' ')}\n")
         for action in decode(pid, report, state):
             loop.call_soon_threadsafe(queue.put_nowait, (t, NAMES[pid], action))
+        if pid == KEYS:
+            key_repeats(state, t)  # arm or clear repeat timers for the new snapshot
     if dev is not None:
         dev.close()
 
