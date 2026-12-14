@@ -28,7 +28,9 @@ idf.py set-target esp32s3
 idf.py build
 ```
 
-Windows: same commands in the "ESP-IDF 6.1 CMD" or PowerShell prompt from the ESP-IDF installer.
+Windows: same commands (without `export.sh`) in PowerShell after
+`. C:\Espressif\tools\Microsoft.v6.1.1.PowerShell_profile.ps1` (ESP-IDF Installation Manager install; its export.ps1
+fails with a missing python_env).
 
 `-DTINYUSB_PATH=/some/other/tinyusb` uses a checkout elsewhere.
 

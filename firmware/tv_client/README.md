@@ -51,8 +51,11 @@ git -C cJSON checkout c859b25da02955fef659d658b8f324b5cde87be3
 (`esp_websocket_client` 1.8.0 from esp-protocols; cJSON v1.7.19, which ESP-IDF 6 no longer ships.)
 `-DESP_PROTOCOLS_PATH=...` and `-DCJSON_PATH=...` point the build at checkouts elsewhere.
 
-Command line (Linux, or on Windows the "ESP-IDF 6.1 CMD" / PowerShell prompt from the ESP-IDF installer),
-in this folder:
+Windows PowerShell with the ESP-IDF Installation Manager (EIM): activate ESP-IDF first with
+`. C:\Espressif\tools\Microsoft.v6.1.1.PowerShell_profile.ps1` (export.ps1 from the esp-idf folder fails there
+with a missing python_env).
+
+Command line (Linux, or the activated PowerShell above), in this folder:
 ```
 idf.py set-target esp32s3     # Nano ESP32
 idf.py build
