@@ -20,15 +20,15 @@ def test_dial_and_knobs():
     assert decode(DIAL, frame(0x44, 0x03, [1]), {}) == ["VOLUMEDOWN"]
     assert decode(DIAL, frame(0x44, 0x04, [1]), {}) == ["MUTE"]
     assert decode(DIAL, frame(0x44, 0x04, [0]), {}) == []
-    assert decode(KNOBS, frame(0x2A, 0x00, [1, 0xFF, 0xFF]), {}) == ["FASTFORWARD"]
+    assert decode(KNOBS, frame(0x2A, 0x00, [1, 0xFF, 0xFF]), {}) == ["RIGHT"]
     assert decode(KNOBS, frame(0x2A, 0x00, [0xFF, 0, 0xFF]), {}) == ["UP"]
-    assert decode(KNOBS, frame(0x2A, 0x00, [0xFF, 0xFF, 1]), {}) == ["RIGHT"]
+    assert decode(KNOBS, frame(0x2A, 0x00, [0xFF, 0xFF, 1]), {}) == ["FASTFORWARD"]
     s = {}
     assert decode(KNOBS, frame(0x2A, 0x00, [0xFF, 1, 0xFF]), s) == ["DOWN"]
     assert decode(KNOBS, frame(0x2A, 0x00, [0xFF, 1, 0xFF]), s) == []  # within 1/15 s: dropped
-    assert decode(KNOBS, frame(0x2A, 0x03, [1, 0, 0]), {}) == ["PLAYPAUSE"]
+    assert decode(KNOBS, frame(0x2A, 0x03, [1, 0, 0]), {}) == ["BACK"]
     assert decode(KNOBS, frame(0x2A, 0x03, [0, 1, 0]), {}) == ["ENTER"]
-    assert decode(KNOBS, frame(0x2A, 0x03, [0, 0, 1]), {}) == ["BACK"]
+    assert decode(KNOBS, frame(0x2A, 0x03, [0, 0, 1]), {}) == ["PLAYPAUSE"]
     assert decode(ROLLERS, frame(0x2A, 0x01, [1, 0xFF]), {}) == ["DOWN"]
     assert decode(ROLLERS, frame(0x2A, 0x01, [0xFF, 0]), {}) == ["LEFT"]
 

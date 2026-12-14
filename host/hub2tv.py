@@ -122,7 +122,7 @@ def view(i):
     return 14 - i if ROTATED_180 else i
 
 
-KNOB_NAV_GAP_S = 1 / 15  # knobs 2 and 3: at most ~15 menu moves a second (Liam 2026-12-14)
+KNOB_NAV_GAP_S = 1 / 15  # knobs 1 and 2: at most ~15 menu moves a second (Liam 2026-12-14)
 
 
 def decode(pid, report, state):
@@ -142,20 +142,20 @@ def decode(pid, report, state):
         if event == 0x04 and vals and vals[0] == 1:
             return ["MUTE"]
     if pid == KNOBS and tag == 0x2A:
-        # Knob 1: rewind / fast-forward, press play/pause. Knob 2: down / up, press OK. Knob 3: right / left, press BACK.
+        # Knob 1: right / left, press BACK. Knob 2: down / up, press OK. Knob 3: fast-forward / rewind, press play/pause.
         if event == 0x00:  # turn: 0xFF none, 1 clockwise, anything else counter-clockwise
-            pairs = [("FASTFORWARD", "REWIND"), ("DOWN", "UP"), ("RIGHT", "LEFT")]
+            pairs = [("RIGHT", "LEFT"), ("DOWN", "UP"), ("FASTFORWARD", "REWIND")]
             out, now = [], time.monotonic()
             for i, v in enumerate(vals[:3]):
                 if v == 0xFF:
                     continue
-                if i and now - state.get(("nav", i), -1.0) < KNOB_NAV_GAP_S:
+                if i < 2 and now - state.get(("nav", i), -1.0) < KNOB_NAV_GAP_S:
                     continue  # fast spin: drop the excess instead of queueing a tail of menu moves
                 state[("nav", i)] = now
                 out.append(pairs[i][0] if v == 1 else pairs[i][1])
             return out
         if event == 0x03:
-            return [("PLAYPAUSE", "ENTER", "BACK")[i] for i, v in enumerate(vals[:3]) if v == 1][:1]
+            return [("BACK", "ENTER", "PLAYPAUSE")[i] for i, v in enumerate(vals[:3]) if v == 1][:1]
     if pid == ROLLERS and tag == 0x2A and event == 0x01:  # not in the fitted layout; PC test only
         # Like knobs: 0xFF none, 1 one way, 0 the other (seen on hardware 2026-12-13).
         pairs = [("DOWN", "UP"), ("RIGHT", "LEFT")]
