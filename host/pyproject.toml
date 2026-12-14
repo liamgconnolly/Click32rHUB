@@ -3,7 +3,7 @@ name = "click32rhub-host"
 version = "0.1.0"
 description = "PC tools: MasterHUB input to an LG webOS TV"
 requires-python = ">=3.12"
-dependencies = ["hidapi>=0.14", "aiowebostv>=2.0.3"]
+dependencies = ["hidapi>=0.14", "aiowebostv>=2.0.3", "pillow>=10.1"]
 
 [dependency-groups]
 dev = ["pytest>=8"]

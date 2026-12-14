@@ -1,4 +1,5 @@
-from hub2tv import DIAL, KEYS, KNOBS, ROLLERS, decode, view
+from hub2tv import CHUNK, DIAL, KEY_MAP, KEYS, KNOBS, OUT_LEN, ROLLERS, decode, image_packets, view
+import icons
 
 
 def frame(tag, event, vals):
@@ -41,3 +42,17 @@ def test_roller_frames_captured_on_hardware():
     assert decode(ROLLERS, cap(0x00, 0xFF), {}) == ["UP"]
     assert decode(ROLLERS, cap(0xFF, 0x01), {}) == ["RIGHT"]
     assert decode(ROLLERS, cap(0xFF, 0x00), {}) == ["LEFT"]
+
+
+def test_icons_are_baseline_72px_jpegs_and_chunk_right():
+    from PIL import Image
+    import io
+    for name in KEY_MAP.values():
+        data = icons.jpeg(name, rotate_180=True)
+        img = Image.open(io.BytesIO(data))
+        assert img.size == (72, 72) and not img.info.get("progressive")
+        pkts = image_packets(7, data)
+        assert all(len(p) == OUT_LEN and p[:2] == b"\x02\x36" and p[6] == 7 for p in pkts)
+        assert [p[7] for p in pkts] == [0] * (len(pkts) - 1) + [1]
+        assert b"".join(p[8:8 + (p[4] | p[5] << 8)] for p in pkts) == data
+        assert all((p[4] | p[5] << 8) <= CHUNK for p in pkts)

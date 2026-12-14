@@ -26,14 +26,24 @@ SOFTWARE_MODE = {KEYS: [0x03, 0x3A, 0x01], DIAL: [0x03, 0x49, 0x01]}
 FEATURE_LEN = 32  # report id + 31 bytes
 
 # Draft button map (F10, for Liam to change). Keys: index 0 is top-left as you look at the hub, 5 per row.
-ROTATED_180 = True  # keys module sits upside down in Liam's base: its own key 0 is at his bottom-right
+ROTATED_180 = False  # --rotate180 if the keys module sits upside down in the base
 KEY_MAP = {
     0: "HOME", 1: "UP", 2: "BACK", 3: "VOLUMEUP", 4: "MUTE",
     5: "LEFT", 6: "ENTER", 7: "RIGHT", 8: "VOLUMEDOWN",
     11: "DOWN",
 }
-KEY_COLOUR = {"HOME": (0, 80, 255), "BACK": (255, 120, 0), "ENTER": (0, 200, 0), "MUTE": (255, 0, 0)}
-NAV_COLOUR, VOL_COLOUR = (255, 255, 255), (255, 0, 255)  # (160, 0, 255) showed as plain blue on the keys
+OUT_LEN, CHUNK = 320, 312  # keys output report (incl. report id) and JPEG bytes per packet
+
+
+def image_packets(idx, data):
+    """Key image upload: output report 02 36 seq(LE16) len(LE16) key last + JPEG chunk (hubdeck PROTOCOL.md)."""
+    pkts = []
+    for seq, off in enumerate(range(0, len(data), CHUNK)):
+        part = data[off:off + CHUNK]
+        last = off + CHUNK >= len(data)
+        hdr = bytes([0x02, 0x36, seq & 0xFF, seq >> 8, len(part) & 0xFF, len(part) >> 8, idx, int(last)])
+        pkts.append((hdr + part).ljust(OUT_LEN, b"\0"))
+    return pkts
 
 
 def view(i):
@@ -83,9 +93,12 @@ def open_modules():
                 mods[pid].send_feature_report(bytes(cmd).ljust(FEATURE_LEN, b"\0"))
                 time.sleep(0.6)
     if KEYS in mods:
-        for idx, name in KEY_MAP.items():
-            r, g, b = KEY_COLOUR.get(name, VOL_COLOUR if "VOLUME" in name else NAV_COLOUR)
-            mods[KEYS].send_feature_report(bytes([0x03, 0x37, view(idx), r, g, b]).ljust(FEATURE_LEN, b"\0"))
+        import icons
+        for idx in range(15):  # idx as the user sees it; unmapped keys go black
+            name = KEY_MAP.get(idx)
+            data = icons.jpeg(name, ROTATED_180) if name else icons.blank()
+            for pkt in image_packets(view(idx), data):
+                mods[KEYS].write(pkt)
     return mods
 
 
@@ -165,7 +178,9 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--tv", help="TV IP address")
     p.add_argument("--dry", action="store_true", help="no TV, print events only")
+    p.add_argument("--rotate180", action="store_true", help="keys module mounted upside down")
     a = p.parse_args()
+    ROTATED_180 = a.rotate180
     if not a.dry and not a.tv:
         p.error("--tv is required unless --dry")
     asyncio.run(main(a))
