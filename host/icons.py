@@ -4,81 +4,159 @@ import io
 from PIL import Image, ImageDraw, ImageFont
 
 SIZE = 72
-BG = (20, 20, 24)
-COLOUR = {"POWER": (230, 30, 30), "HOME": (40, 110, 255), "BACK": (255, 140, 0), "ENTER": (0, 190, 60), "MUTE": (230, 30, 30),
-          "VOLUMEUP": (255, 0, 255), "VOLUMEDOWN": (255, 0, 255)}
+BG = (0, 0, 0)
 WHITE = (255, 255, 255)
-ESPRESSO, BRASS = (43, 29, 22), (181, 148, 86)  # app keys, after mid-century TV cabinets
+SILVER = (176, 178, 184)
+GREY = (120, 122, 128)
+CREAM = (236, 228, 205)  # the one accent key, like the light rocker on old remotes
+SPECTRUM = [(230, 60, 60), (240, 150, 40), (240, 220, 60), (60, 190, 90), (50, 140, 230), (150, 80, 210)]
+
+# (main word, small line under it); the label states the key's function (Liam's standing rule)
+LABEL = {"POWER": ("POWER", "ON  OFF"), "UP": ("UP", ""), "DOWN": ("DOWN", ""), "LEFT": ("LEFT", ""),
+         "RIGHT": ("RIGHT", ""), "ENTER": ("OK", "SELECT"), "HOME": ("HOME", "LAUNCHER"), "BACK": ("BACK", "RETURN"),
+         "MORE": ("MORE", "SETTINGS"), "CLOSE": ("CLOSE", "MAIN"), "INPUT": ("INPUT", "SOURCE"),
+         "MENU": ("TV MENU", "QUICK"), "SOUNDOUT": ("AUDIO OUT", ""), "SCREEN": ("SCREEN", "OFF"),
+         "DIM": ("HUB DIM", "MED"), "RESET": ("RESET", "HOLD 1 S"),
+         "REWIND": ("REWIND", "HOLD"), "FASTFORWARD": ("FAST FWD", "HOLD"), "PLAYPAUSE": ("PLAY", "PAUSE"),
+         "CC": ("CAPTIONS", "CC"), "SETTINGS": ("TV", "SETTINGS"), "PICMODE": ("PICTURE", "MODE"),
+         "SNDMODE": ("SOUND", "MODE"), "SLEEP": ("SLEEP", "TIMER"), "OLED": ("OLED", "LIGHT"), "VOLUMEUP": ("VOLUME", "UP"),
+         "VOLUMEDOWN": ("VOLUME", "DOWN"), "MUTE": ("SOUND", "MUTE")}
 
 
 KEY_LEVEL = 1.0  # the keys module ignores its backlight command, so key images are dimmed instead
+PAGE_BG = (34, 34, 36)  # keys that change on the MORE page
 
 
 def _level(img):
     return img if KEY_LEVEL >= 1 else img.point(lambda v: int(v * KEY_LEVEL))
 
 
-def _font(size):
+def _font(size, bold=False):
+    for f in (("arialbd.ttf", "LiberationSans-Bold.ttf") if bold else ("arial.ttf", "LiberationSans-Regular.ttf")):
+        try:
+            return ImageFont.truetype(f, size)
+        except OSError:
+            pass
     return ImageFont.load_default(size=size)  # Pillow >= 10.1 scales its built-in font
 
 
-def _speaker(d, colour):
-    d.rectangle([10, 28, 20, 44], fill=colour)
-    d.polygon([(20, 28), (34, 16), (34, 56), (20, 44)], fill=colour)
+def _tracked(d, y, text, font, fill, track=1):
+    """Centred caps with wide letter spacing, as on mid-century panels."""
+    widths = [d.textlength(c, font=font) for c in text]
+    if sum(widths) + track * (len(text) - 1) > SIZE - 8:
+        track = 0  # long words keep their side margins
+    x = (SIZE - sum(widths) - track * (len(text) - 1)) / 2
+    for c, w in zip(text, widths):
+        d.text((x, y), c, font=font, fill=fill, anchor="lm")
+        x += w + track
 
 
-def draw(name):
-    """Icon for a key action, as an RGB image. Unknown names get their text."""
-    img = Image.new("RGB", (SIZE, SIZE), BG)
-    d = ImageDraw.Draw(img)
-    c = COLOUR.get(name, WHITE)
-    arrows = {"UP": [(36, 14), (58, 50), (14, 50)], "DOWN": [(36, 58), (58, 22), (14, 22)],
-              "LEFT": [(14, 36), (50, 14), (50, 58)], "RIGHT": [(58, 36), (22, 14), (22, 58)]}
-    if name in arrows:
-        d.polygon(arrows[name], fill=c)
+def _glyph(d, name, sub=""):
+    """Thin white line icon centred at (36, 50)."""
+    w = 3
+    chev = {"UP": [(24, 56), (36, 44), (48, 56)], "DOWN": [(24, 44), (36, 56), (48, 44)],
+            "LEFT": [(42, 38), (30, 50), (42, 62)], "RIGHT": [(30, 38), (42, 50), (30, 62)]}
+    if name in chev:
+        d.line(chev[name], fill=WHITE, width=w, joint="curve")
     elif name == "POWER":
-        d.arc([12, 14, 60, 62], -60, 240, fill=c, width=7)
-        d.line([(36, 8), (36, 38)], fill=c, width=7)
+        d.arc([24, 38, 48, 62], -55, 235, fill=WHITE, width=w)
+        d.line([(36, 35), (36, 49)], fill=WHITE, width=w)
     elif name == "ENTER":
-        d.ellipse([8, 8, 64, 64], fill=c)
-        d.text((36, 36), "OK", font=_font(24), fill=WHITE, anchor="mm")
+        d.rounded_rectangle([26, 36, 46, 64], 3, fill=CREAM)
     elif name == "HOME":
-        d.polygon([(36, 10), (64, 36), (8, 36)], fill=c)
-        d.rectangle([16, 36, 56, 62], fill=c)
-        d.rectangle([30, 44, 42, 62], fill=BG)
+        d.line([(24, 50), (36, 39), (48, 50)], fill=WHITE, width=w, joint="curve")
+        d.line([(28, 48), (28, 62), (44, 62), (44, 48)], fill=WHITE, width=w, joint="curve")
     elif name == "BACK":
-        d.arc([18, 16, 62, 58], 270, 90, fill=c, width=7)
-        d.line([(40, 58), (24, 58)], fill=c, width=7)
-        d.polygon([(10, 22), (30, 8), (30, 36)], fill=c)  # arrow head at the arc's top end
-        d.line([(30, 22), (40, 22)], fill=c, width=7)
+        d.arc([28, 40, 48, 60], 270, 90, fill=WHITE, width=w)
+        d.line([(38, 60), (30, 60)], fill=WHITE, width=w)
+        d.line([(31, 34), (24, 40), (31, 46)], fill=WHITE, width=w, joint="curve")
+        d.line([(25, 40), (38, 40)], fill=WHITE, width=w)
+    elif name == "MORE":  # a small spectrum ring: the one colour touch on the keys
+        for i, c in enumerate(SPECTRUM):
+            d.arc([24, 38, 48, 62], i * 60 - 90 + 4, i * 60 - 30 - 4, fill=c, width=4)
+    elif name == "CLOSE":
+        d.line([(28, 42), (44, 58)], fill=WHITE, width=w)
+        d.line([(44, 42), (28, 58)], fill=WHITE, width=w)
+    elif name == "INPUT":
+        d.rectangle([22, 40, 50, 60], outline=WHITE, width=2)
+        d.line([(36, 32), (36, 52)], fill=WHITE, width=w)
+        d.line([(30, 46), (36, 52), (42, 46)], fill=WHITE, width=w, joint="curve")
+    elif name == "MENU":
+        for y in (42, 50, 58):
+            d.line([(25, y), (47, y)], fill=WHITE, width=w)
+    elif name == "SCREEN":
+        d.rectangle([20, 40, 52, 58], outline=WHITE, width=2)
+        d.line([(30, 63), (42, 63)], fill=WHITE, width=2)
+    elif name == "DIM":
+        d.ellipse([30, 44, 42, 56], outline=WHITE, width=2)
+        for x1, y1, x2, y2 in ((36, 36, 36, 40), (36, 60, 36, 64), (22, 50, 26, 50), (46, 50, 50, 50)):
+            d.line([(x1, y1), (x2, y2)], fill=WHITE, width=2)
+    elif name in ("REWIND", "FASTFORWARD"):
+        for x in (22, 36):
+            pts = [(x + 14, 40), (x, 50), (x + 14, 60)] if name == "REWIND" else [(x, 40), (x + 14, 50), (x, 60)]
+            d.polygon(pts, outline=WHITE, width=2)
+    elif name == "PLAYPAUSE":
+        d.polygon([(22, 40), (22, 60), (36, 50)], outline=WHITE, width=2)
+        d.line([(42, 40), (42, 60)], fill=WHITE, width=w)
+        d.line([(50, 40), (50, 60)], fill=WHITE, width=w)
+    elif name == "CC":
+        d.rounded_rectangle([20, 38, 52, 62], 4, outline=WHITE, width=2)
+        d.text((36, 50), "CC", font=_font(13, bold=True), fill=WHITE, anchor="mm")
+    elif name == "SETTINGS":
+        d.ellipse([28, 42, 44, 58], outline=WHITE, width=2)
+        for x1, y1, x2, y2 in ((36, 35, 36, 40), (36, 60, 36, 65), (21, 50, 26, 50), (46, 50, 51, 50),
+                               (26, 40, 29, 43), (43, 57, 46, 60), (46, 40, 43, 43), (29, 57, 26, 60)):
+            d.line([(x1, y1), (x2, y2)], fill=WHITE, width=3)
+    elif name == "PICMODE":
+        d.rectangle([20, 40, 52, 60], outline=WHITE, width=2)
+        d.line([(24, 56), (32, 47), (38, 53), (42, 49), (48, 56)], fill=WHITE, width=2)
+    elif name == "SNDMODE":
+        for x, h in ((24, 6), (30, 12), (36, 18), (42, 10), (48, 4)):
+            d.line([(x, 50 - h // 2 - 2), (x, 50 + h // 2 + 2)], fill=WHITE, width=3)
+    elif name == "SLEEP":
+        d.ellipse([24, 38, 48, 62], fill=WHITE)
+        d.ellipse([31, 34, 55, 58], fill=BG)
+    elif name == "OLED":
+        d.rectangle([22, 42, 50, 58], outline=WHITE, width=2)
+        for x in (28, 34, 40, 46):
+            d.ellipse([x - 1, 49, x + 1, 51], fill=WHITE)
+    elif name == "SOUNDOUT":
+        d.polygon([(20, 45), (26, 45), (33, 39), (33, 61), (26, 55), (20, 55)], outline=WHITE, width=2)
+        d.arc([30, 40, 44, 60], -50, 50, fill=WHITE, width=2)
+        d.arc([30, 34, 54, 66], -50, 50, fill=WHITE, width=2)
+    elif name == "RESET":
+        d.arc([25, 39, 47, 61], 40, 340, fill=WHITE, width=w)
+        d.polygon([(47, 37), (48, 48), (38, 44)], fill=WHITE)
     elif name in ("VOLUMEUP", "VOLUMEDOWN", "MUTE"):
-        _speaker(d, WHITE)
+        d.polygon([(24, 45), (30, 45), (38, 38), (38, 62), (30, 55), (24, 55)], outline=WHITE, width=2)
         if name == "MUTE":
-            d.line([(42, 26), (62, 46)], fill=c, width=6)
-            d.line([(62, 26), (42, 46)], fill=c, width=6)
+            d.line([(42, 44), (50, 56)], fill=WHITE, width=2)
+            d.line([(50, 44), (42, 56)], fill=WHITE, width=2)
         else:
-            d.line([(42, 36), (62, 36)], fill=c, width=6)
+            d.line([(42, 50), (50, 50)], fill=WHITE, width=2)
             if name == "VOLUMEUP":
-                d.line([(52, 26), (52, 46)], fill=c, width=6)
-    else:
-        d.text((36, 36), name[:5], font=_font(16), fill=c, anchor="mm")
+                d.line([(46, 46), (46, 54)], fill=WHITE, width=2)
+
+
+def labelled(name, sub=None, bg=BG):
+    """Key face: silver side rails, a thin rule, the function in small tracked caps, and a line icon."""
+    img = Image.new("RGB", (SIZE, SIZE), bg)
+    d = ImageDraw.Draw(img)
+    main, small = LABEL.get(name, (name[:7], ""))
+    small = small if sub is None else sub
+    d.line([(0, 0), (0, SIZE)], fill=SILVER, width=2)
+    d.line([(SIZE - 1, 0), (SIZE - 1, SIZE)], fill=SILVER, width=2)
+    d.line([(7, 5), (SIZE - 8, 5)], fill=WHITE, width=1)
+    _tracked(d, 14, main, _font(11, bold=True), WHITE, 1)
+    if small:
+        _tracked(d, 25, small[:10], _font(8), SILVER, 1)
+    _glyph(d, name)
     return img
 
 
-LABEL = {"VOLUMEUP": "VOL +", "VOLUMEDOWN": "VOL -", "ENTER": "OK"}
-
-
-def labelled(name):
-    """Icon shrunk to the top, the key's function as text underneath (Liam: test builds show text)."""
-    img = Image.new("RGB", (SIZE, SIZE), BG)
-    img.paste(draw(name).resize((54, 54)), (9, 0))
-    ImageDraw.Draw(img).text((36, 63), LABEL.get(name, name), font=_font(13), fill=WHITE, anchor="mm")
-    return img
-
-
-def jpeg(name, rotate_180=False):
+def jpeg(name, rotate_180=False, sub=None, bg=BG):
     """Baseline JPEG bytes (the key screens take baseline only)."""
-    img = labelled(name)
+    img = labelled(name, sub, bg)
     if rotate_180:
         img = img.rotate(180)
     buf = io.BytesIO()
@@ -86,17 +164,34 @@ def jpeg(name, rotate_180=False):
     return buf.getvalue()
 
 
+APP_STYLE = "full"  # --app-style: "panel" matches the other keys, "full" is the logo filling the key
+
+
 def app_jpeg(title, png, rotate_180=False):
-    """App key: the TV's own logo filling the key inside a thin brass frame; the name only if there is no logo."""
-    img = Image.new("RGB", (SIZE, SIZE), ESPRESSO)
-    d = ImageDraw.Draw(img)
+    """App key from the TV's own logo; the name alone if there is no logo."""
     try:
-        icon = Image.open(io.BytesIO(png)).convert("RGBA").resize((SIZE - 4, SIZE - 4), Image.LANCZOS)
-        img.paste(icon, (2, 2), icon)
+        icon = Image.open(io.BytesIO(png)).convert("RGBA")
     except Exception:  # no icon or not an image
-        text = title if len(title) <= 9 else title[:8] + "."
-        d.text((36, 36), text, font=_font(13), fill=WHITE, anchor="mm")
-    d.rectangle([0, 0, SIZE - 1, SIZE - 1], outline=BRASS, width=2)
+        icon = None
+    if APP_STYLE == "panel":  # like the other keys: rails, rule, name in tracked caps, logo as the glyph
+        img = labelled("", "")
+        d = ImageDraw.Draw(img)
+        name = title.upper()[:10]
+        _tracked(d, 14, name, _font(11 if len(name) <= 8 else 9, bold=True), WHITE, 1)
+        if icon:
+            icon = icon.resize((38, 38), Image.LANCZOS)
+            mask = Image.new("L", icon.size, 0)
+            ImageDraw.Draw(mask).rounded_rectangle([0, 0, 37, 37], 7, fill=255)
+            img.paste(icon, (17, 28), Image.composite(icon.getchannel("A"), mask, mask))
+    else:
+        img = Image.new("RGB", (SIZE, SIZE), BG)
+        d = ImageDraw.Draw(img)
+        if icon:
+            icon = icon.resize((SIZE - 4, SIZE - 4), Image.LANCZOS)
+            img.paste(icon, (2, 2), icon)
+        else:
+            d.text((36, 36), title[:9], font=_font(13), fill=WHITE, anchor="mm")
+        d.rectangle([0, 0, SIZE - 1, SIZE - 1], outline=SILVER, width=2)
     if rotate_180:
         img = img.rotate(180)
     buf = io.BytesIO()

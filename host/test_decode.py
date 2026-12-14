@@ -152,3 +152,22 @@ def test_dial_screen_is_a_240px_baseline_jpeg():
     assert img.size == (240, 240) and not img.info.get("progressive")
     pkts = image_packets(0, data, 0x45)
     assert pkts[0][:2] == b"\x02\x45" and b"".join(p[8:8 + (p[4] | p[5] << 8)] for p in pkts) == data
+
+
+def test_more_pages_and_holds():
+    import hub2tv
+    from hub2tv import KEY_MAP, key_repeats, local
+    assert local("MORE") and KEY_MAP[3] == "REWIND" and KEY_MAP[9] == "INPUT"
+    local("MORE")
+    assert KEY_MAP[2] == "CLOSE" and KEY_MAP[9] == "SOUNDOUT" and KEY_MAP[14] == "RESET"
+    assert local("CLOSE") and KEY_MAP[3] == "APP:com.apple.appletv" and KEY_MAP[2] == "MORE"
+    down = [0] * 15
+    down[0] = 1  # POWER
+    hub2tv.tv_on[0] = False
+    assert decode(KEYS, frame(0x34, 0x02, down), {}) == ["POWER"]  # switching on is one tap
+    hub2tv.tv_on[0] = True
+    s = {}
+    assert decode(KEYS, frame(0x34, 0x02, down), s) == []  # switching off needs a hold
+    assert key_repeats(s, 0) == [] and key_repeats(s, 400_000_000) == []
+    assert key_repeats(s, 500_000_000) == ["POWER"] and key_repeats(s, 2_000_000_000) == []  # acts once
+    hub2tv.tv_on[0] = False

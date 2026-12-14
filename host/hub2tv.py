@@ -44,6 +44,62 @@ APPS = {  # Liam's six, alphabetical in reading order; ids are the TV's launch p
 APP_KEYS = list(APPS)
 KEY_MAP.update({idx: "APP:" + app_id for idx, (_, app_id) in APPS.items()})
 APP_NAME = {app_id: name for name, app_id in APPS.values()}
+# Key 2 opens the MORE pages: TV and hub controls in columns 4-5, the nav keys stay put.
+PAGES = [  # the gear steps main -> MORE 1 -> MORE 2 -> main (Liam 2026-12-14)
+    {2: "MORE", **{idx: "APP:" + app_id for idx, (_, app_id) in APPS.items()}},
+    {2: "MORE", 3: "REWIND", 4: "FASTFORWARD", 8: "PLAYPAUSE", 9: "INPUT", 13: "MENU", 14: "SETTINGS"},
+    {2: "CLOSE", 3: "SCREEN", 4: "DIM", 8: "SNDMODE", 9: "SOUNDOUT", 13: "OLED", 14: "RESET"},
+    # Probe on the C5 (2026-12-14): picture mode writes are ignored, sleepTimer is refused, captions did nothing.
+]
+PAGE_KEYS = list(PAGES[0])
+KEY_MAP.update(PAGES[0])
+page = {"n": 0, "used": 0.0}  # open page, last input time (back to main after PAGE_IDLE_S)
+PAGE_IDLE_S = 30
+CLOSES_PAGE = {"INPUT", "SETTINGS", "MENU", "RESET"}  # one-shot keys; playback and cycling keys stay
+sublabel = {}  # action -> live state shown under its name (current input, DIM level, ...)
+DIM_LEVELS = {"LOW": 35, "MED": 60, "HIGH": 100}
+SOUND_OUTPUTS = {"tv_speaker": "TV", "external_arc": "ARC", "bt_soundbar": "BT"}
+SETTING_OF = {"SNDMODE": "SOUND MODE", "OLED": "OLED LIGHT"}
+POWER_OFF_HOLD = True  # Liam 2026-12-14: switching off needs a 0.5 s hold, switching on stays one tap
+HOLD_NS = {"RESET": 1_000_000_000, "POWER": 500_000_000}
+tv_on = [False]  # from the TV's power state; read by the key reader to decide whether POWER needs a hold
+
+
+def hold_ns(name):
+    """How long `name` must be held before it acts, or None if it acts on press."""
+    if name == "POWER" and not (POWER_OFF_HOLD and tv_on[0]):
+        return None
+    return HOLD_NS.get(name)
+
+
+def show_page(n):
+    page["n"] = n
+    for idx, name in PAGES[n].items():
+        if name:
+            KEY_MAP[idx] = name
+        else:
+            KEY_MAP.pop(idx, None)
+    sublabel["MORE"] = f"{n} / {len(PAGES) - 1}" if n else "SETTINGS"
+    sublabel["CLOSE"] = f"{n} / {n}"
+    leds.put(("keys", PAGE_KEYS))
+
+
+def local(action):
+    """Hub-side actions on the main loop. Returns True if the action needs nothing from the TV."""
+    page["used"] = time.monotonic()
+    if action in ("MORE", "CLOSE"):
+        show_page((page["n"] + 1) % len(PAGES))
+        return True
+    if action == "DIM":
+        names = list(DIM_LEVELS)
+        level = names[(names.index(sublabel.get("DIM", "MED")) + 1) % len(names)]
+        sublabel["DIM"] = level
+        leds.put(("dim", DIM_LEVELS[level]))
+        return True
+    if action == "RESET":
+        RESET_GEN[0] += 1
+        leds.put(("reset", None))
+    return False
 app_info = {}  # app id -> (title, icon PNG bytes or None), filled from the TV's launch points
 
 
@@ -76,7 +132,8 @@ def decode(pid, report, state):
     if pid == KEYS and tag == 0x34 and event == 0x02:
         old = state.get("keys", [0] * count)
         state["keys"] = vals
-        return [KEY_MAP[view(i)] for i, v in enumerate(vals) if v and not old[i] and view(i) in KEY_MAP]
+        return [KEY_MAP[view(i)] for i, v in enumerate(vals)
+                if v and not old[i] and view(i) in KEY_MAP and hold_ns(KEY_MAP[view(i)]) is None]
     if pid == DIAL and tag == 0x44:
         if event == 0x03 and vals:
             return ["VOLUMEUP" if vals[0] == 0 else "VOLUMEDOWN"]
@@ -96,24 +153,26 @@ def decode(pid, report, state):
     return []
 
 
-REPEAT = {"UP", "DOWN", "LEFT", "RIGHT", "VOLUMEUP", "VOLUMEDOWN"}  # hold to repeat, like a TV remote
+REPEAT = {"UP", "DOWN", "LEFT", "RIGHT", "VOLUMEUP", "VOLUMEDOWN", "REWIND", "FASTFORWARD"}  # hold to repeat, like a TV remote
 REPEAT_DELAY_NS, REPEAT_EVERY_NS = 400_000_000, 100_000_000
 
 
 def key_repeats(state, now):
-    """Actions due from held keys. Call after each keys report and on read timeouts; `state` is decode()'s."""
+    """Actions due from held keys (repeats, and hold-to-act keys once). Call on read timeouts; `state` is decode()'s."""
     nxt = state.setdefault("next", {})
-    held = {i for i, v in enumerate(state.get("keys", [])) if v and KEY_MAP.get(view(i)) in REPEAT}
+    held = {i for i, v in enumerate(state.get("keys", []))
+            if v and (KEY_MAP.get(view(i)) in REPEAT or hold_ns(KEY_MAP.get(view(i))) is not None)}
     for i in list(nxt):
         if i not in held:
             del nxt[i]
     due = []
     for i in held:
-        if i not in nxt:
-            nxt[i] = now + REPEAT_DELAY_NS  # just pressed: decode() already sent the first step
+        name = KEY_MAP[view(i)]
+        if i not in nxt:  # just pressed: decode() already sent a repeat key's first step
+            nxt[i] = now + (REPEAT_DELAY_NS if name in REPEAT else hold_ns(name))
         elif now >= nxt[i]:
-            due.append(KEY_MAP[view(i)])
-            nxt[i] += REPEAT_EVERY_NS
+            due.append(name)
+            nxt[i] = nxt[i] + REPEAT_EVERY_NS if name in REPEAT else float("inf")  # a hold acts once
     return due
 
 
@@ -156,7 +215,9 @@ def led_worker():
     events = {0: [], 1: [], 2: []}  # per knob: recent event times
     shown, sent = {0: 0.0, 1: 0.0, 2: 0.0}, {0: None, 1: None, 2: None}  # eased level, last colour written
 
-    def write_to(pid, pkt):
+    light = 1.0  # HUB DIM: LED scale, 1.0 at the default level
+
+    def write_to(pid, pkt, feature=False):
         dev = handles.get(pid)
         if dev is None:
             path = next((d["path"] for d in hid.enumerate(VID, pid)), None)
@@ -165,7 +226,7 @@ def led_worker():
             dev = handles[pid] = hid.device()
             dev.open_path(path)
         try:
-            dev.write(pkt)
+            dev.send_feature_report(pkt) if feature else dev.write(pkt)
         except OSError:
             handles.pop(pid).close()
 
@@ -204,10 +265,23 @@ def led_worker():
             events[arg].append(now)
         elif kind == "app":
             colour = app_colour(arg)
-            out(BASE, 0x2D, 0, *scale(colour, BASE_LEVEL))
+            out(BASE, 0x2D, 0, *scale(colour, min(1.0, BASE_LEVEL * light)))
             sent = {i: None for i in sent}  # repaint lit rings in the new colour
         elif kind == "keys":
             paint_keys(out_keys, arg)
+        elif kind == "dim":  # key pixels, dial backlight, LEDs
+            import icons
+            icons.KEY_LEVEL, light = arg / 100, arg / SCREEN_LEVEL
+            paint_keys(out_keys, range(15))
+            write_to(DIAL, bytes([0x03, BACKLIGHT[DIAL], arg]).ljust(FEATURE_LEN, b"\0"), feature=True)
+            out(BASE, 0x2D, 0, *scale(colour, min(1.0, BASE_LEVEL * light)))
+            sent = {i: None for i in sent}
+        elif kind == "reset":  # drop every handle; readers reopen theirs, ours reopen on next write
+            for dev in handles.values():
+                dev.close()
+            handles.clear()
+            time.sleep(1.5)  # readers re-send software mode (~1.2 s) before the dial is drawn again
+            dial_sent, sent = None, {i: None for i in sent}
         elif kind == "dial":
             dial = arg
         if dial is not None and dial != dial_sent and now - dial_at >= 0.1:  # newest state, 10 frames/s at most
@@ -220,7 +294,7 @@ def led_worker():
         for i in events:
             events[i] = [t for t in events[i] if now - t <= KNOB_WINDOW_S]
             shown[i] = knob_step(shown[i], knob_target(events[i], now))
-            rgb = scale(colour, shown[i] ** GAMMA)
+            rgb = scale(colour, min(1.0, shown[i] * light) ** GAMMA)
             if rgb != sent[i]:
                 out(KNOBS, 0x2D, i, *rgb)
                 sent[i] = rgb
@@ -237,7 +311,8 @@ def paint_keys(write, idxs):
             title, png = app_info.get(name[4:], (APP_NAME.get(name[4:], name[4:]), None))
             data = icons.app_jpeg(title, png, ROTATED_180)
         else:
-            data = icons.jpeg(name, ROTATED_180) if name else icons.blank()
+            bg = icons.PAGE_BG if page["n"] and idx in PAGE_KEYS[1:] else icons.BG
+            data = icons.jpeg(name, ROTATED_180, sublabel.get(name), bg) if name else icons.blank()
         for pkt in image_packets(view(idx), data):
             write(pkt)
 
@@ -261,12 +336,16 @@ def open_module(pid):
 
 
 STOP = threading.Event()  # set on exit: readers close their handles before Python tears down
+RESET_GEN = [0]  # bumped by RESET: every module is reopened and re-initialised
 
 
 def reader(pid, loop, queue, raw_log):
     """One thread per module type: (re)opens it, so a module can be pulled and reseated while running."""
-    dev, state = None, {}
+    dev, state, gen = None, {}, RESET_GEN[0]
     while not STOP.is_set():
+        if gen != RESET_GEN[0] and dev is not None:  # RESET: close, then reopen and re-initialise below
+            dev.close()
+            dev, gen = None, RESET_GEN[0]
         if dev is None:
             try:
                 dev = open_module(pid)
@@ -422,6 +501,40 @@ async def power(client):
     raise RuntimeError("TV did not answer within 30 s of Wake-on-LAN")
 
 
+def _next(options, current):
+    return options[(options.index(current) + 1) % len(options)] if current in options else options[0]
+
+
+async def next_input(client):
+    inputs = list((client.tv_state.inputs or {}).values())
+    pool = [i for i in inputs if i.get("connected")] or inputs
+    if pool:
+        ids = [i["appId"] for i in pool]
+        nxt = pool[ids.index(_next(ids, client.tv_state.current_app_id))]
+        await client.set_input(nxt["id"])
+
+
+async def next_sound_output(client):
+    names = list(SOUND_OUTPUTS)
+    out = client.tv_state.sound_output
+    for _ in names:  # skip outputs this TV refuses (nothing on ARC, no soundbar paired)
+        out = _next(names, out)
+        try:
+            await client.change_sound_output(out)
+            return
+        except Exception:
+            continue
+
+
+async def next_setting(client, action):
+    import probe_settings as ps
+    label, category, key, values = next(x for x in ps.SETTINGS if x[0] == SETTING_OF[action])
+    value = _next(values, str(await ps.read(client, category, key)))  # OLED light reads back as an int
+    await ps.write(client, category, key, value)
+    sublabel[action] = value.upper()[:10]
+    leds.put(("keys", PAGE_KEYS))
+
+
 async def send(client, action):
     global playing
     if action == "POWER":
@@ -439,6 +552,19 @@ async def send(client, action):
         await volume_step(client, 1 if action == "VOLUMEUP" else -1)
     elif action == "MUTE":
         await client.set_mute(not await client.get_muted())
+    elif action == "INPUT":
+        await next_input(client)
+    elif action == "SETTINGS":
+        await client.launch_app("com.palm.app.settings")
+    elif action == "SCREEN":
+        await client.set_screen_state(not client.tv_state.is_screen_on)
+    elif action == "SOUNDOUT":
+        await next_sound_output(client)
+    elif action in SETTING_OF:
+        await next_setting(client, action)
+    elif action == "RESET":
+        await client.disconnect()
+        await connect(client)
     else:
         await client.button(action)  # pointer input socket
 
@@ -456,6 +582,15 @@ async def main(args):
             if state.apps and not app_info:  # first launch point list
                 await load_app_info(args.tv, state.apps)
                 leds.put(("keys", APP_KEYS))
+            tv_on[0] = bool(state.is_on)
+            inputs = state.inputs or {}
+            live = {"INPUT": inputs.get(state.current_app_id, {}).get("label", "TV")[:10].upper(),
+                    "SOUNDOUT": SOUND_OUTPUTS.get(state.sound_output, str(state.sound_output or "--"))[:10].upper(),
+                    "SCREEN": "OFF" if state.is_screen_on else "ON"}  # what a press will do
+            if any(sublabel.get(k) != v for k, v in live.items()):
+                sublabel.update(live)
+                if page["n"]:
+                    leds.put(("keys", PAGE_KEYS))
             if state.current_app_id != on_state.last:
                 on_state.last = state.current_app_id
                 leds.put(("app", state.current_app_id))
@@ -498,7 +633,17 @@ async def main(args):
         tasks = set()
         try:
             while True:
-                t, module, action = await queue.get()
+                try:
+                    t, module, action = await asyncio.wait_for(queue.get(), 1)
+                except TimeoutError:
+                    if page["n"] and time.monotonic() - page["used"] > PAGE_IDLE_S:
+                        show_page(0)
+                    continue
+                if local(action):
+                    console.put(f"{module:8} {action:11} page {page['n']}")
+                    continue
+                if action in CLOSES_PAGE and page["n"]:
+                    show_page(0)
                 task = asyncio.create_task(handle(t, module, action, time.perf_counter_ns()))
                 tasks.add(task)
                 task.add_done_callback(tasks.discard)
@@ -513,12 +658,14 @@ if __name__ == "__main__":
     p.add_argument("--tv", help="TV IP address")
     p.add_argument("--dry", action="store_true", help="no TV, print events only")
     p.add_argument("--brightness", type=int, default=SCREEN_LEVEL, help="key and dial screens, 10-100")
+    p.add_argument("--app-style", choices=["panel", "full"], default="full", help="app keys: full logo or a panel matching the other keys")
     p.add_argument("--rotate180", action="store_true", help="keys module mounted upside down")
     a = p.parse_args()
     ROTATED_180 = a.rotate180
     SCREEN_LEVEL = max(10, min(100, a.brightness))
     import icons
     icons.KEY_LEVEL = SCREEN_LEVEL / 100
+    icons.APP_STYLE = a.app_style
     if not a.dry and not a.tv:
         p.error("--tv is required unless --dry")
     try:
