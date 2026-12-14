@@ -56,3 +56,31 @@ def test_icons_are_baseline_72px_jpegs_and_chunk_right():
         assert [p[7] for p in pkts] == [0] * (len(pkts) - 1) + [1]
         assert b"".join(p[8:8 + (p[4] | p[5] << 8)] for p in pkts) == data
         assert all((p[4] | p[5] << 8) <= CHUNK for p in pkts)
+
+
+def test_volume_steps_coalesce_into_one_set_volume():
+    import asyncio
+    import hub2tv
+
+    class TV:
+        def __init__(self):
+            self.calls, self.tv_state = [], type("S", (), {"volume": 10})()
+
+        async def volume_up(self):
+            self.calls.append("up")
+            await asyncio.sleep(0.01)
+
+        async def volume_down(self):
+            self.calls.append("down")
+
+        async def set_volume(self, v):
+            self.calls.append(v)
+            await asyncio.sleep(0.01)
+
+    async def spin():
+        tv = TV()
+        await asyncio.gather(*(hub2tv.send(tv, "VOLUMEUP") for _ in range(6)))
+        return tv.calls
+
+    calls = asyncio.run(spin())
+    assert calls == [16]  # six steps queued before the first send: one set_volume to 10 + 6

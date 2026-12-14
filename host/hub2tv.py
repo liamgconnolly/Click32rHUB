@@ -12,6 +12,7 @@ import argparse
 import asyncio
 import csv
 import pathlib
+import queue as thread_queue
 import threading
 import time
 
@@ -165,6 +166,34 @@ MOVES = {"MOVE_RIGHT": (POINTER_STEP, 0), "MOVE_LEFT": (-POINTER_STEP, 0),
 playing = True  # assume something is playing; first knob-1 press pauses
 
 
+vol = {"delta": 0, "batch": None}
+
+
+async def flush_volume(client):
+    """Send all volume steps queued so far as one request: a fast dial spin is one or two TV calls, not dozens."""
+    try:
+        while vol["delta"]:
+            d, vol["delta"] = vol["delta"], 0
+            if abs(d) == 1:
+                await (client.volume_up() if d > 0 else client.volume_down())
+                continue
+            cur = client.tv_state.volume
+            if cur is None:
+                cur = await client.get_volume()
+            target = max(0, min(100, cur + d))
+            await client.set_volume(target)
+            client.tv_state.volume = target  # the subscription update can lag behind the next batch
+    finally:
+        vol["batch"] = None
+
+
+async def volume_step(client, d):
+    vol["delta"] += d
+    if vol["batch"] is None:
+        vol["batch"] = asyncio.create_task(flush_volume(client))
+    await asyncio.shield(vol["batch"])  # returns once the batch holding this step is acknowledged
+
+
 async def send(client, action):
     global playing
     if action in MOVES:
@@ -174,10 +203,8 @@ async def send(client, action):
     elif action == "PLAYPAUSE":
         await (client.pause() if playing else client.play())
         playing = not playing
-    elif action == "VOLUMEUP":
-        await client.volume_up()
-    elif action == "VOLUMEDOWN":
-        await client.volume_down()
+    elif action in ("VOLUMEUP", "VOLUMEDOWN"):
+        await volume_step(client, 1 if action == "VOLUMEUP" else -1)
     elif action == "MUTE":
         await client.set_mute(not await client.get_muted())
     else:
@@ -195,6 +222,9 @@ async def main(args):
         await client.connect()
         key_file.write_text(client.client_key)
     loop, queue = asyncio.get_running_loop(), asyncio.Queue()
+    # print() blocks when stdout is a pipe that is read in batches (uv run relays it): 90-107 ms stalls.
+    console = thread_queue.SimpleQueue()
+    threading.Thread(target=lambda: [print(console.get()) for _ in iter(int, 1)], daemon=True).start()
     # Block-buffered files: a flush per line stalled the readers in fast spins (up to 235 ms on Windows).
     with open("raw_reports.log", "a") as raw_log, open("presses.csv", "a", newline="") as f, \
             open("stalls.log", "a") as stall_log:
@@ -217,7 +247,7 @@ async def main(args):
                     err = repr(e)
             ack = time.perf_counter_ns()
             out.writerow([t, module, action, t_dq, ack, round((ack - t) / 1e6, 1), err])
-            print(f"{module:8} {action:11} {(ack - t) / 1e6:6.1f} ms (queued {(t_dq - t) / 1e6:.1f}) {err}")
+            console.put(f"{module:8} {action:11} {(ack - t) / 1e6:6.1f} ms (queued {(t_dq - t) / 1e6:.1f}) {err}")
 
         # Each event is sent without waiting for the previous TV reply, so fast dial spins do not queue up.
         # Sends still leave in press order: each task reaches its socket write in the order it was started.
