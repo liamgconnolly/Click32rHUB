@@ -25,7 +25,8 @@ NAMES = {KEYS: "keys", DIAL: "dial", KNOBS: "knobs", ROLLERS: "rollers"}
 # these two modules before this: both can wedge the module until it is reseated (hubdeck PROTOCOL.md).
 SOFTWARE_MODE = {KEYS: [0x03, 0x3A, 0x01], DIAL: [0x03, 0x49, 0x01]}
 FEATURE_LEN = 32  # report id + 31 bytes
-BACKLIGHT = {KEYS: 0x34, DIAL: 0x44}  # feature 03 <cmd> 0..100; never 0, it can wedge the module (hubdeck)
+BACKLIGHT = {DIAL: 0x44}  # feature 03 <cmd> 0..100; never 0, it can wedge the module (hubdeck)
+# The keys' 03 34 N had no visible effect on hardware (2026-12-14), so key images are dimmed in icons.KEY_LEVEL.
 SCREEN_LEVEL = 60  # --brightness
 
 # Draft button map (F10, for Liam to change). Keys: index 0 is top-left as you look at the hub, 5 per row.
@@ -516,6 +517,8 @@ if __name__ == "__main__":
     a = p.parse_args()
     ROTATED_180 = a.rotate180
     SCREEN_LEVEL = max(10, min(100, a.brightness))
+    import icons
+    icons.KEY_LEVEL = SCREEN_LEVEL / 100
     if not a.dry and not a.tv:
         p.error("--tv is required unless --dry")
     try:

@@ -11,6 +11,13 @@ WHITE = (255, 255, 255)
 ESPRESSO, BRASS = (43, 29, 22), (181, 148, 86)  # app keys, after mid-century TV cabinets
 
 
+KEY_LEVEL = 1.0  # the keys module ignores its backlight command, so key images are dimmed instead
+
+
+def _level(img):
+    return img if KEY_LEVEL >= 1 else img.point(lambda v: int(v * KEY_LEVEL))
+
+
 def _font(size):
     return ImageFont.load_default(size=size)  # Pillow >= 10.1 scales its built-in font
 
@@ -75,7 +82,7 @@ def jpeg(name, rotate_180=False):
     if rotate_180:
         img = img.rotate(180)
     buf = io.BytesIO()
-    img.save(buf, "JPEG", quality=90, progressive=False)
+    _level(img).save(buf, "JPEG", quality=90, progressive=False)
     return buf.getvalue()
 
 
@@ -93,7 +100,7 @@ def app_jpeg(title, png, rotate_180=False):
     if rotate_180:
         img = img.rotate(180)
     buf = io.BytesIO()
-    img.save(buf, "JPEG", quality=90, progressive=False)
+    _level(img).save(buf, "JPEG", quality=90, progressive=False)
     return buf.getvalue()
 
 
