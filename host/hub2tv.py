@@ -531,15 +531,32 @@ async def connect(client, tries=3):
     return True
 
 
+async def tv_answers(host):
+    """True if anything listens on the TV's SSAP port. In standby the TV answers nothing at all, while an on TV
+    can still refuse our handshake for a few seconds after a restart (CLOSE 1008): that is on, not off."""
+    try:
+        _, w = await asyncio.wait_for(asyncio.open_connection(host, 3001), 1.5)
+    except (OSError, TimeoutError):
+        return False
+    w.close()
+    return True
+
+
 async def watch_tv(client):
-    """In standby the TV answers nothing and sends no last state, so poll: a dropped socket means off,
-    and a TV switched on with its own remote is picked up within ~5 s."""
+    """Off = the TV answers nothing on its port. While it answers but our socket is down, retry every second;
+    while it is off, poll every 5 s so a TV switched on with its own remote is picked up."""
     while True:
-        await asyncio.sleep(5)
-        if not client.is_connected():
+        if client.is_connected():
+            await asyncio.sleep(5)
+            continue
+        answers = await tv_answers(client.host)
+        if not answers:
             set_tv_on(False)
-            if await connect(client, tries=1):
-                set_tv_on(bool(client.tv_state.is_on))
+        elif await connect(client, tries=1):
+            set_tv_on(bool(client.tv_state.is_on))
+        else:
+            set_tv_on(True)  # on, but still refusing the handshake: keep the normal keypad
+        await asyncio.sleep(1 if answers else 5)
 
 
 async def power(client):
