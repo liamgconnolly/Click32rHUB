@@ -736,6 +736,8 @@ if __name__ == "__main__":
     p.add_argument("--tv", help="TV IP address")
     p.add_argument("--dry", action="store_true", help="no TV, print events only")
     p.add_argument("--brightness", type=int, default=SCREEN_LEVEL, help="key and dial screens, 10-100")
+    p.add_argument("--dial-rotate", type=int, choices=[0, 90, 180, 270], default=0,
+                   help="turn the dial image clockwise to match how the dial is mounted")
     p.add_argument("--app-style", choices=["panel", "full"], default="full", help="app keys: full logo or a panel matching the other keys")
     p.add_argument("--rotate180", action="store_true", help="keys module mounted upside down")
     a = p.parse_args()
@@ -744,6 +746,7 @@ if __name__ == "__main__":
     import icons
     icons.KEY_LEVEL = SCREEN_LEVEL / 100
     icons.APP_STYLE = a.app_style
+    icons.DIAL_ROTATE = a.dial_rotate
     if not a.dry and not a.tv:
         p.error("--tv is required unless --dry")
     try:

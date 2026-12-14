@@ -25,6 +25,7 @@ LABEL = {"POWER": ("POWER", "ON  OFF"), "UP": ("UP", ""), "DOWN": ("DOWN", ""), 
 
 KEY_LEVEL = 1.0  # the keys module ignores its backlight command, so key images are dimmed instead
 PAGE_BG = (34, 34, 36)  # keys that change on the MORE page
+DIAL_ROTATE = 0  # --dial-rotate: clockwise degrees, to match how the dial module is mounted
 STANDBY_BG = (52, 66, 82)  # the POWER key while the TV is off: cool blue-grey
 
 
@@ -225,7 +226,8 @@ def dial_jpeg(volume, muted, colour, play_state=None, app_png=None):
             img.paste(icon, ((240 - icon.width) // 2, 34 + (44 - icon.height) // 2), icon)
         except Exception:
             pass
-    img = img.rotate(-90)  # the dial's panel is mounted a quarter turn anticlockwise
+    if DIAL_ROTATE:
+        img = img.rotate(-DIAL_ROTATE)  # PIL turns anticlockwise
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=85, progressive=False)
     return buf.getvalue()
