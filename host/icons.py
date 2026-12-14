@@ -141,14 +141,11 @@ def _glyph(d, name, sub=""):
 
 
 def labelled(name, sub=None, bg=BG):
-    """Key face: silver side rails, a thin rule, the function in small tracked caps, and a line icon."""
+    """Key face: the function in small tracked caps and a line icon; no borders (Liam 2026-12-14)."""
     img = Image.new("RGB", (SIZE, SIZE), bg)
     d = ImageDraw.Draw(img)
     main, small = LABEL.get(name, (name[:7], ""))
     small = small if sub is None else sub
-    d.line([(0, 0), (0, SIZE)], fill=SILVER, width=2)
-    d.line([(SIZE - 1, 0), (SIZE - 1, SIZE)], fill=SILVER, width=2)
-    d.line([(7, 5), (SIZE - 8, 5)], fill=WHITE, width=1)
     _tracked(d, 14, main, _font(11, bold=True), WHITE, 1)
     if small:
         _tracked(d, 25, small[:10], _font(8), SILVER, 1)
@@ -175,7 +172,7 @@ def app_jpeg(title, png, rotate_180=False):
         icon = Image.open(io.BytesIO(png)).convert("RGBA")
     except Exception:  # no icon or not an image
         icon = None
-    if APP_STYLE == "panel":  # like the other keys: rails, rule, name in tracked caps, logo as the glyph
+    if APP_STYLE == "panel":  # like the other keys: name in tracked caps, logo as the glyph
         img = labelled("", "")
         d = ImageDraw.Draw(img)
         name = title.upper()[:10]
@@ -189,11 +186,10 @@ def app_jpeg(title, png, rotate_180=False):
         img = Image.new("RGB", (SIZE, SIZE), BG)
         d = ImageDraw.Draw(img)
         if icon:
-            icon = icon.resize((SIZE - 4, SIZE - 4), Image.LANCZOS)
-            img.paste(icon, (2, 2), icon)
+            icon = icon.resize((SIZE, SIZE), Image.LANCZOS)
+            img.paste(icon, (0, 0), icon)
         else:
             d.text((36, 36), title[:9], font=_font(13), fill=WHITE, anchor="mm")
-        d.rectangle([0, 0, SIZE - 1, SIZE - 1], outline=SILVER, width=2)
     if rotate_180:
         img = img.rotate(180)
     buf = io.BytesIO()
