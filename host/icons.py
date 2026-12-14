@@ -109,7 +109,7 @@ def dial_jpeg(volume, muted, colour, play_state=None, app_png=None):
     d.text((120, 122), text, font=_font(72), fill=(120, 120, 120) if muted else WHITE, anchor="mm")
     d.text((120, 178), "MUTE" if muted else "VOLUME", font=_font(18),
            fill=(230, 30, 30) if muted else (160, 160, 160), anchor="mm")
-    if play_state in ("playing", "paused"):  # streaming apps expose no position, only play state
+    if play_state in ("playing", "paused"):  # apps expose no position to us, only play state
         if play_state == "paused":
             d.rectangle([104, 200, 113, 222], fill=WHITE)
             d.rectangle([127, 200, 136, 222], fill=WHITE)
@@ -122,6 +122,7 @@ def dial_jpeg(volume, muted, colour, play_state=None, app_png=None):
             img.paste(icon, ((240 - icon.width) // 2, 34 + (44 - icon.height) // 2), icon)
         except Exception:
             pass
+    img = img.rotate(-90)  # the dial's panel is mounted a quarter turn anticlockwise
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=85, progressive=False)
     return buf.getvalue()

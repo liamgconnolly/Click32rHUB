@@ -25,6 +25,8 @@ NAMES = {KEYS: "keys", DIAL: "dial", KNOBS: "knobs", ROLLERS: "rollers"}
 # these two modules before this: both can wedge the module until it is reseated (hubdeck PROTOCOL.md).
 SOFTWARE_MODE = {KEYS: [0x03, 0x3A, 0x01], DIAL: [0x03, 0x49, 0x01]}
 FEATURE_LEN = 32  # report id + 31 bytes
+BACKLIGHT = {KEYS: 0x34, DIAL: 0x44}  # feature 03 <cmd> 0..100; never 0, it can wedge the module (hubdeck)
+SCREEN_LEVEL = 60  # --brightness
 
 # Draft button map (F10, for Liam to change). Keys: index 0 is top-left as you look at the hub, 5 per row.
 ROTATED_180 = False  # --rotate180 if the keys module sits upside down in the base
@@ -250,6 +252,8 @@ def open_module(pid):
         for _ in range(2):  # send twice ~600 ms apart, as hubdeck does
             dev.send_feature_report(bytes(SOFTWARE_MODE[pid]).ljust(FEATURE_LEN, b"\0"))
             time.sleep(0.6)
+    if pid in BACKLIGHT:
+        dev.send_feature_report(bytes([0x03, BACKLIGHT[pid], SCREEN_LEVEL]).ljust(FEATURE_LEN, b"\0"))
     if pid == KEYS:
         paint_keys(dev.write, range(15))
     return dev
@@ -507,9 +511,11 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--tv", help="TV IP address")
     p.add_argument("--dry", action="store_true", help="no TV, print events only")
+    p.add_argument("--brightness", type=int, default=SCREEN_LEVEL, help="key and dial screens, 10-100")
     p.add_argument("--rotate180", action="store_true", help="keys module mounted upside down")
     a = p.parse_args()
     ROTATED_180 = a.rotate180
+    SCREEN_LEVEL = max(10, min(100, a.brightness))
     if not a.dry and not a.tv:
         p.error("--tv is required unless --dry")
     try:
