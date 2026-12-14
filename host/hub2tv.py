@@ -122,6 +122,9 @@ def view(i):
     return 14 - i if ROTATED_180 else i
 
 
+KNOB_NAV_GAP_S = 1 / 15  # knobs 2 and 3: at most ~15 menu moves a second (Liam 2026-12-14)
+
+
 def decode(pid, report, state):
     """One input report -> list of action names. `state` keeps the last key snapshot."""
     if len(report) < 6 or report[0] != 0x01:
@@ -139,12 +142,20 @@ def decode(pid, report, state):
         if event == 0x04 and vals and vals[0] == 1:
             return ["MUTE"]
     if pid == KNOBS and tag == 0x2A:
-        # Knob 1: rewind / fast-forward, press play/pause. Knobs 2 and 3: pointer X / Y, press click.
+        # Knob 1: rewind / fast-forward, press play/pause. Knob 2: down / up, press OK. Knob 3: right / left, press BACK.
         if event == 0x00:  # turn: 0xFF none, 1 clockwise, anything else counter-clockwise
-            pairs = [("FASTFORWARD", "REWIND"), ("MOVE_RIGHT", "MOVE_LEFT"), ("MOVE_DOWN", "MOVE_UP")]
-            return [pairs[i][0] if v == 1 else pairs[i][1] for i, v in enumerate(vals[:3]) if v != 0xFF]
+            pairs = [("FASTFORWARD", "REWIND"), ("DOWN", "UP"), ("RIGHT", "LEFT")]
+            out, now = [], time.monotonic()
+            for i, v in enumerate(vals[:3]):
+                if v == 0xFF:
+                    continue
+                if i and now - state.get(("nav", i), -1.0) < KNOB_NAV_GAP_S:
+                    continue  # fast spin: drop the excess instead of queueing a tail of menu moves
+                state[("nav", i)] = now
+                out.append(pairs[i][0] if v == 1 else pairs[i][1])
+            return out
         if event == 0x03:
-            return [("PLAYPAUSE", "CLICK", "CLICK")[i] for i, v in enumerate(vals[:3]) if v == 1][:1]
+            return [("PLAYPAUSE", "ENTER", "BACK")[i] for i, v in enumerate(vals[:3]) if v == 1][:1]
     if pid == ROLLERS and tag == 0x2A and event == 0x01:  # not in the fitted layout; PC test only
         # Like knobs: 0xFF none, 1 one way, 0 the other (seen on hardware 2026-12-13).
         pairs = [("DOWN", "UP"), ("RIGHT", "LEFT")]
@@ -414,9 +425,6 @@ async def tick(ticks):
         await asyncio.sleep(0.01)
 
 
-POINTER_STEP = 20  # pixels per knob detent; shortcut: fixed step, add acceleration if F7 corner time fails
-MOVES = {"MOVE_RIGHT": (POINTER_STEP, 0), "MOVE_LEFT": (-POINTER_STEP, 0),
-         "MOVE_DOWN": (0, POINTER_STEP), "MOVE_UP": (0, -POINTER_STEP)}
 playing = True  # assume something is playing; first knob-1 press pauses
 
 
@@ -549,10 +557,6 @@ async def send(client, action):
         await power(client)
     elif action.startswith("APP:"):
         await client.launch_app(action[4:])
-    elif action in MOVES:
-        await client.move(*MOVES[action])
-    elif action == "CLICK":
-        await client.click()
     elif action == "PLAYPAUSE":
         await (client.pause() if playing else client.play())
         playing = not playing
