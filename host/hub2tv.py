@@ -484,13 +484,18 @@ async def load_app_info(tv, apps):
 MAC_FILE = pathlib.Path(__file__).with_name("tv_mac.txt")  # gitignored, like tv_key.txt
 
 
-async def connect(client):
-    """Connect if the TV answers (it answers nothing in standby); remember its MACs for Wake-on-LAN."""
-    try:
-        await client.connect()
-    except Exception as e:
-        print(f"TV not reachable ({e!r}); POWER wakes it")
-        return False
+async def connect(client, tries=3):
+    """Connect if the TV answers (it answers nothing in standby); remember its MACs for Wake-on-LAN.
+    Retries briefly: right after a restart the TV can still hold the old session and close the handshake (1008)."""
+    for wait in [0.4, 1.2, None][3 - tries:]:  # pauses between tries; None = last try
+        try:
+            await client.connect()
+            break
+        except Exception as e:
+            if wait is None:
+                print(f"TV not reachable ({e!r}); POWER wakes it")
+                return False
+            await asyncio.sleep(wait)
     pathlib.Path(__file__).with_name("tv_key.txt").write_text(client.client_key)
     if client.mac_addresses:
         MAC_FILE.write_text("\n".join(client.mac_addresses.values()))
@@ -511,7 +516,7 @@ async def power(client):
     print(f"WoL sent to {len(macs)} MAC(s) via 255.255.255.255, {tv_net} and {client.host}")
     for _ in range(15):  # the TV takes a few seconds to answer after waking
         await asyncio.sleep(2)
-        if await connect(client):
+        if await connect(client, tries=1):
             print("TV connected after WoL")
             return
     raise RuntimeError("TV did not answer within 30 s of Wake-on-LAN")
