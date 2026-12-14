@@ -105,3 +105,19 @@ def test_hold_right_repeats_until_release():
     down[view(ok)] = 1
     decode(KEYS, frame(0x34, 0x02, down), s)
     assert key_repeats(s, 0) == [] and key_repeats(s, 10_000 * ms) == []  # OK never repeats
+
+
+def test_app_colours():
+    from hub2tv import app_colour, scale
+    assert app_colour("netflix") == (229, 9, 20)
+    assert app_colour("com.webos.app.hdmi2") == (255, 255, 255)
+    assert app_colour(None) == (255, 255, 255)
+    assert scale((255, 0, 100), 0.12) == (31, 0, 12)
+
+
+def test_knob_level_follows_speed():
+    from hub2tv import knob_level
+    assert knob_level([], 10.0) == 0.0
+    assert knob_level([9.9], 10.0) == 0.15 + 2 / 20  # one detent in 0.5 s = 2/s
+    assert knob_level([10.0 - i * 0.01 for i in range(20)], 10.0) == 1.0  # 40/s, capped
+    assert knob_level([9.0], 10.0) == 0.0  # older than the window: dark

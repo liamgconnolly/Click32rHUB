@@ -102,6 +102,79 @@ def key_repeats(state, now):
     return due
 
 
+BASE = 0x01F6
+LED_GROUP = {BASE: 0, KNOBS: 2}  # 02 2D <group> <idx> R G B <save=0>; base idx 0, knobs 0-2 (hubdeck PROTOCOL.md)
+BASE_LEVEL = 0.12  # base edge dim
+KNOB_WINDOW_S, KNOB_FULL_RATE = 0.5, 20.0  # knob ring brightness = detents/s over the window, full at 20/s
+
+
+def knob_level(times, now):
+    """0 when the knob has been still for a window; else 0.15..1.0 with spin speed (a press counts as one detent)."""
+    rate = sum(1 for t in times if now - t <= KNOB_WINDOW_S) / KNOB_WINDOW_S
+    return 0.0 if rate == 0 else min(1.0, 0.15 + rate / KNOB_FULL_RATE)
+APP_COLOUR = {  # foreground app id (substring) -> colour; first match wins
+    "netflix": (229, 9, 20), "youtube": (255, 0, 0), "disney": (20, 60, 210), "amazon": (0, 168, 225),
+    "hulu": (28, 231, 131), "hbo": (100, 40, 220), "max": (100, 40, 220), "plex": (229, 160, 13),
+    "spotify": (30, 215, 96), "livetv": (255, 140, 0), "hdmi": (255, 255, 255),
+}
+leds = thread_queue.SimpleQueue()  # ("knob", i) on knob use, ("app", app_id) on app change
+
+
+def app_colour(app_id):
+    return next((c for k, c in APP_COLOUR.items() if k in (app_id or "").lower()), (255, 255, 255))
+
+
+def scale(rgb, level):
+    return tuple(round(v * level) for v in rgb)
+
+
+def led_worker():
+    """Owns its own HID handles for base and knobs (a write on the reader's handle waits for its read)."""
+    handles, colour = {}, (255, 255, 255)
+    events, shown = {0: [], 1: [], 2: []}, {0: 0.0, 1: 0.0, 2: 0.0}  # per knob: recent event times, level sent
+
+    def out(pid, cmd, idx, *vals):
+        dev = handles.get(pid)
+        if dev is None:
+            path = next((d["path"] for d in hid.enumerate(VID, pid)), None)
+            if path is None:
+                return
+            dev = handles[pid] = hid.device()
+            dev.open_path(path)
+            for i in ((0,) if pid == BASE else (0, 1, 2)):  # static mode, then off/dim (new handle = maybe replugged)
+                dev.write(bytes([0x02, 0x2C, LED_GROUP[pid], i, 1, 0]).ljust(64, b"\0"))
+                dev.write(bytes([0x02, 0x2D, LED_GROUP[pid], i, *(scale(colour, BASE_LEVEL) if pid == BASE
+                                                                   else (0, 0, 0)), 0]).ljust(64, b"\0"))
+        try:
+            dev.write(bytes([0x02, cmd, LED_GROUP[pid], idx, *vals, 0]).ljust(64, b"\0"))
+        except OSError:
+            handles.pop(pid).close()
+        time.sleep(0.04)  # stay under ~25 LED reports a second
+
+    out(BASE, 0x2D, 0, *scale(colour, BASE_LEVEL))
+    out(KNOBS, 0x2D, 0, 0, 0, 0)
+    while not STOP.is_set():
+        try:
+            kind, arg = leds.get(timeout=0.1)
+        except thread_queue.Empty:
+            kind = None
+        now = time.monotonic()
+        if kind == "knob":
+            events[arg].append(now)
+        elif kind == "app":
+            colour = app_colour(arg)
+            out(BASE, 0x2D, 0, *scale(colour, BASE_LEVEL))
+            shown = {i: -1.0 if v else 0.0 for i, v in shown.items()}  # repaint lit rings in the new colour
+        for i in events:
+            events[i] = [t for t in events[i] if now - t <= KNOB_WINDOW_S]
+            level = knob_level(events[i], now)
+            if abs(level - shown[i]) >= 0.1 or (level == 0) != (shown[i] == 0):
+                out(KNOBS, 0x2D, i, *scale(colour, level))
+                shown[i] = level
+    for dev in handles.values():
+        dev.close()
+
+
 def open_module(pid):
     """Open and initialise one module; None if it is not plugged in. Re-run after every replug."""
     path = next((d["path"] for d in hid.enumerate(VID, pid)), None)
@@ -160,6 +233,10 @@ def reader(pid, loop, queue, raw_log):
         raw_log.write(f"{t} {NAMES[pid]} {report[:n].hex(' ')}\n")
         for action in decode(pid, report, state):
             loop.call_soon_threadsafe(queue.put_nowait, (t, NAMES[pid], action))
+        if pid == KNOBS and len(report) >= 9 and report[1] == 0x2A and report[4] in (0x00, 0x03):
+            for i, v in enumerate(report[6:9]):  # turn: anything but 0xFF; press: 1
+                if (v != 0xFF) if report[4] == 0x00 else (v == 1):
+                    leds.put(("knob", i))
         if pid == KEYS:
             key_repeats(state, t)  # arm or clear repeat timers for the new snapshot
     if dev is not None:
@@ -283,6 +360,13 @@ async def main(args):
         client = WebOsClient(args.tv, key_file.read_text().strip() if key_file.exists() else None)
         client.signed_manifest = False  # webOS 25/26 can drop the old signed manifest without an error
         print("connecting; accept the prompt on the TV if one appears")
+
+        async def on_state(state):  # base colour follows the foreground app
+            if state.current_app_id != on_state.last:
+                on_state.last = state.current_app_id
+                leds.put(("app", state.current_app_id))
+        on_state.last = None
+        await client.register_state_update_callback(on_state)
         await connect(client)
     loop, queue = asyncio.get_running_loop(), asyncio.Queue()
     # print() blocks when stdout is a pipe that is read in batches (uv run relays it): 90-107 ms stalls.
@@ -293,6 +377,7 @@ async def main(args):
             open("stalls.log", "a") as stall_log:
         threads = [threading.Thread(target=reader, args=(pid, loop, queue, raw_log), daemon=True) for pid in NAMES]
         ticks = [time.perf_counter(), False]
+        threads.append(threading.Thread(target=led_worker, daemon=True))
         threads.append(threading.Thread(target=watchdog, args=(threading.get_ident(), ticks, stall_log), daemon=True))
         for th in threads:
             th.start()
