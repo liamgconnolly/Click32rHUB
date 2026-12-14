@@ -54,9 +54,20 @@ def draw(name):
     return img
 
 
+LABEL = {"VOLUMEUP": "VOL +", "VOLUMEDOWN": "VOL -", "ENTER": "OK"}
+
+
+def labelled(name):
+    """Icon shrunk to the top, the key's function as text underneath (Liam: test builds show text)."""
+    img = Image.new("RGB", (SIZE, SIZE), BG)
+    img.paste(draw(name).resize((54, 54)), (9, 0))
+    ImageDraw.Draw(img).text((36, 63), LABEL.get(name, name), font=_font(13), fill=WHITE, anchor="mm")
+    return img
+
+
 def jpeg(name, rotate_180=False):
     """Baseline JPEG bytes (the key screens take baseline only)."""
-    img = draw(name)
+    img = labelled(name)
     if rotate_180:
         img = img.rotate(180)
     buf = io.BytesIO()
