@@ -35,7 +35,8 @@ KEY_MAP = {  # volume and mute live on the dial; columns 4 and 5 hold the six mo
 }
 APP_KEYS = [3, 4, 8, 9, 13, 14]  # most recent first, as the user sees the keys
 RECENT_FILE = pathlib.Path(__file__).with_name("recent_apps.txt")  # gitignored
-SKIP_APPS = {"", "com.webos.app.home", "com.webos.app.homeconnect", "com.webos.app.livemenuplayer"}
+SKIP_APPS = {"", "com.webos.app.home", "com.webos.app.homeconnect", "com.webos.app.livemenuplayer",
+             "amazon.alexa.view"}  # Alexa is a voice overlay, not something to launch from a key
 KEEP_SYSTEM = ("com.webos.app.livetv", "com.webos.app.hdmi")  # system apps that are worth a key
 system_apps = set()  # launch points the TV marks systemApp (Storage Manager, Camera, ...)
 app_info = {}  # app id -> (title, icon PNG bytes or None), filled from the TV's launch points
@@ -371,17 +372,20 @@ async def volume_step(client, d):
 
 async def load_app_info(client, apps):
     """Titles and icons of the TV's apps; an icon that will not load leaves a text-only key."""
+    import urllib.parse
     import urllib.request
 
-    def fetch(url):
+    def fetch(url, app_id):
         try:
             with urllib.request.urlopen(url, timeout=3) as r:
                 return r.read()
-        except Exception:
+        except Exception as e:
+            print(f"icon for {app_id} not loaded: {urllib.parse.urlsplit(url).netloc} {getattr(e, 'code', '')} "
+                  f"{type(e).__name__}")
             return None
     for app_id, a in apps.items():
         url = a.get("largeIcon") or a.get("icon")
-        app_info[app_id] = (a.get("title", app_id), await asyncio.to_thread(fetch, url) if url else None)
+        app_info[app_id] = (a.get("title", app_id), await asyncio.to_thread(fetch, url, app_id) if url else None)
 
 
 MAC_FILE = pathlib.Path(__file__).with_name("tv_mac.txt")  # gitignored, like tv_key.txt
