@@ -552,7 +552,8 @@ async def watch_tv(client):
     """Decide on/off while our socket is down. Nothing on the port = off (deep standby). Port open but every
     handshake refused (CLOSE 1008) = Active Standby after power_off, also off, once it lasts REFUSED_OFF_S;
     an on TV refuses only for a few seconds after a hard-killed client, so the state is held until then.
-    Retries every second while the port answers, every 5 s otherwise; a handshake that works means on."""
+    Retries every second while the port answers (so a TV woken by its own remote is back within ~1 s),
+    every 5 s when nothing answers; a handshake that works means on."""
     refused_since = None
     while True:
         if client.is_connected():
@@ -568,8 +569,7 @@ async def watch_tv(client):
             refused_since = refused_since or time.monotonic()
             if time.monotonic() - refused_since > REFUSED_OFF_S:
                 set_tv_on(False)
-        settling = answers and (refused_since is None or time.monotonic() - refused_since <= REFUSED_OFF_S)
-        await asyncio.sleep(1 if settling else 5)
+        await asyncio.sleep(1 if answers else 5)  # a refused handshake costs the TV nothing
 
 
 async def power(client):
@@ -686,6 +686,8 @@ async def main(args):
         on_state.last = None
         await client.register_state_update_callback(on_state)
         await connect(client)
+        if not tv_on[0]:
+            print("TV off: keypad shows POWER only")
         leds.put(("tv", tv_on[0]))  # a TV that is off at start: POWER-only keypad, dark dial and LEDs
     else:
         tv_on[0] = True  # --dry: no TV, show the normal keypad
