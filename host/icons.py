@@ -5,7 +5,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 SIZE = 72
 BG = (20, 20, 24)
-COLOUR = {"HOME": (40, 110, 255), "BACK": (255, 140, 0), "ENTER": (0, 190, 60), "MUTE": (230, 30, 30),
+COLOUR = {"POWER": (230, 30, 30), "HOME": (40, 110, 255), "BACK": (255, 140, 0), "ENTER": (0, 190, 60), "MUTE": (230, 30, 30),
           "VOLUMEUP": (255, 0, 255), "VOLUMEDOWN": (255, 0, 255)}
 WHITE = (255, 255, 255)
 
@@ -28,6 +28,9 @@ def draw(name):
               "LEFT": [(14, 36), (50, 14), (50, 58)], "RIGHT": [(58, 36), (22, 14), (22, 58)]}
     if name in arrows:
         d.polygon(arrows[name], fill=c)
+    elif name == "POWER":
+        d.arc([12, 14, 60, 62], -60, 240, fill=c, width=7)
+        d.line([(36, 8), (36, 38)], fill=c, width=7)
     elif name == "ENTER":
         d.ellipse([8, 8, 64, 64], fill=c)
         d.text((36, 36), "OK", font=_font(24), fill=WHITE, anchor="mm")

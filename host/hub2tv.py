@@ -30,7 +30,7 @@ FEATURE_LEN = 32  # report id + 31 bytes
 ROTATED_180 = False  # --rotate180 if the keys module sits upside down in the base
 KEY_MAP = {
     0: "HOME", 1: "UP", 2: "BACK", 3: "VOLUMEUP", 4: "MUTE",
-    5: "LEFT", 6: "ENTER", 7: "RIGHT", 8: "VOLUMEDOWN",
+    5: "LEFT", 6: "ENTER", 7: "RIGHT", 8: "VOLUMEDOWN", 9: "POWER",
     11: "DOWN",
 }
 OUT_LEN, CHUNK = 320, 312  # keys output report (incl. report id) and JPEG bytes per packet
@@ -220,9 +220,47 @@ async def volume_step(client, d):
     await asyncio.shield(vol["batch"])  # returns once the batch holding this step is acknowledged
 
 
+MAC_FILE = pathlib.Path(__file__).with_name("tv_mac.txt")  # gitignored, like tv_key.txt
+
+
+async def connect(client):
+    """Connect if the TV answers (it answers nothing in standby); remember its MACs for Wake-on-LAN."""
+    try:
+        await client.connect()
+    except Exception as e:
+        print(f"TV not reachable ({e!r}); POWER wakes it")
+        return False
+    pathlib.Path(__file__).with_name("tv_key.txt").write_text(client.client_key)
+    if client.mac_addresses:
+        MAC_FILE.write_text("\n".join(client.mac_addresses.values()))
+    return True
+
+
+async def power(client):
+    """POWER key: off when the TV is on, else Wake-on-LAN by every route, then reconnect."""
+    if client.is_connected() and client.tv_state.is_on:
+        await client.power_off()
+        return
+    macs = MAC_FILE.read_text().split() if MAC_FILE.exists() else None
+    if not macs:
+        raise RuntimeError("no TV MAC yet: connect once while the TV is on, or put it in tv_mac.txt")
+    tv_net = client.host.rsplit(".", 1)[0] + ".255"  # shortcut: assumes the TV's subnet is a /24
+    for target in ("255.255.255.255", tv_net, client.host):  # which one works across subnets is under test
+        await client.turn_on(macs, broadcast_address=target)
+    print(f"WoL sent to {len(macs)} MAC(s) via 255.255.255.255, {tv_net} and {client.host}")
+    for _ in range(15):  # the TV takes a few seconds to answer after waking
+        await asyncio.sleep(2)
+        if await connect(client):
+            print("TV connected after WoL")
+            return
+    raise RuntimeError("TV did not answer within 30 s of Wake-on-LAN")
+
+
 async def send(client, action):
     global playing
-    if action in MOVES:
+    if action == "POWER":
+        await power(client)
+    elif action in MOVES:
         await client.move(*MOVES[action])
     elif action == "CLICK":
         await client.click()
@@ -245,8 +283,7 @@ async def main(args):
         client = WebOsClient(args.tv, key_file.read_text().strip() if key_file.exists() else None)
         client.signed_manifest = False  # webOS 25/26 can drop the old signed manifest without an error
         print("connecting; accept the prompt on the TV if one appears")
-        await client.connect()
-        key_file.write_text(client.client_key)
+        await connect(client)
     loop, queue = asyncio.get_running_loop(), asyncio.Queue()
     # print() blocks when stdout is a pipe that is read in batches (uv run relays it): 90-107 ms stalls.
     console = thread_queue.SimpleQueue()
