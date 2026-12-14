@@ -19,8 +19,8 @@ import time
 import hid
 
 VID = 0x2516
-KEYS, DIAL, KNOBS, ROLLERS = 0x01FE, 0x0206, 0x0202, 0x0204
-NAMES = {KEYS: "keys", DIAL: "dial", KNOBS: "knobs", ROLLERS: "rollers"}
+KEYS, DIAL, KNOBS, ROLLERS, BASE = 0x01FE, 0x0206, 0x0202, 0x0204, 0x01F6
+NAMES = {KEYS: "keys", DIAL: "dial", KNOBS: "knobs", ROLLERS: "rollers", BASE: "base"}  # base: hot-plug only
 # Software mode on (keys/dial only). Never send the "00" form and never read a feature report from
 # these two modules before this: both can wedge the module until it is reseated (hubdeck PROTOCOL.md).
 SOFTWARE_MODE = {KEYS: [0x03, 0x3A, 0x01], DIAL: [0x03, 0x49, 0x01]}
@@ -175,7 +175,6 @@ def key_repeats(state, now):
     return due
 
 
-BASE = 0x01F6
 LED_GROUP = {BASE: 0, KNOBS: 2}  # 02 2D <group> <idx> R G B <save=0>; base idx 0, knobs 0-2 (hubdeck PROTOCOL.md)
 BASE_LEVEL = 0.12  # base edge dim
 KNOB_WINDOW_S, KNOB_FULL_RATE, KNOB_MAX = 0.5, 50.0, 0.6  # target = detents/s over the window, full at 50/s
@@ -275,6 +274,15 @@ def led_worker():
             write_to(DIAL, bytes([0x03, BACKLIGHT[DIAL], arg]).ljust(FEATURE_LEN, b"\0"), feature=True)
             out(BASE, 0x2D, 0, *scale(colour, min(1.0, BASE_LEVEL * light)))
             sent = {i: None for i in sent}
+        elif kind == "ready":  # our handle to a replugged module is stale; reopen it on the next write
+            if arg in handles:
+                handles.pop(arg).close()
+            if arg == DIAL:
+                dial_sent = None
+            elif arg == KNOBS:
+                sent = {i: None for i in sent}
+            elif arg == BASE:
+                out(BASE, 0x2D, 0, *scale(colour, min(1.0, BASE_LEVEL * light)))
         elif kind == "reset":  # drop every handle; readers reopen theirs, ours reopen on next write
             for dev in handles.values():
                 dev.close()
@@ -354,6 +362,7 @@ def reader(pid, loop, queue, raw_log):
                 STOP.wait(1)
                 continue
             print(f"{NAMES[pid]}: ready")
+            leds.put(("ready", pid))  # a replugged module comes back blank: redraw its screen and LEDs
             state = {}
         try:
             report = bytes(dev.read(64, 20 if state.get("next") else 200))
