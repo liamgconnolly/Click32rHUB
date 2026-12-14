@@ -101,26 +101,32 @@ def open_module(pid):
     return dev
 
 
+STOP = threading.Event()  # set on exit: readers close their handles before Python tears down
+
+
 def reader(pid, loop, queue, raw_log):
     """One thread per module type: (re)opens it, so a module can be pulled and reseated while running."""
     dev, state = None, {}
-    while True:
+    while not STOP.is_set():
         if dev is None:
             try:
                 dev = open_module(pid)
             except OSError:
                 dev = None
             if dev is None:
-                time.sleep(1)
+                STOP.wait(1)
                 continue
             print(f"{NAMES[pid]}: ready")
             state = {}
         try:
-            report = bytes(dev.read(64, 1000))
+            report = bytes(dev.read(64, 200))
         except OSError as e:
+            if STOP.is_set():
+                break
             print(f"{NAMES[pid]}: lost ({e}), waiting for it to come back")
             dev.close()
             dev = None
+            STOP.wait(0.5)  # Ctrl+C also breaks reads: give main time to set STOP before any reopen
             continue
         if not report:
             continue
@@ -129,6 +135,28 @@ def reader(pid, loop, queue, raw_log):
         raw_log.write(f"{t} {NAMES[pid]} {report[:n].hex(' ')}\n")
         for action in decode(pid, report, state):
             loop.call_soon_threadsafe(queue.put_nowait, (t, NAMES[pid], action))
+    if dev is not None:
+        dev.close()
+
+
+def watchdog(main_id, ticks, log):
+    """Find the ~230 ms stalls: when the event loop misses its 10 ms tick, log where the main thread is."""
+    import sys
+    import traceback
+    while not STOP.wait(0.02):
+        lag = time.perf_counter() - ticks[0]
+        if lag > 0.08 and not ticks[1]:
+            ticks[1] = True  # one stack per stall
+            frame = sys._current_frames().get(main_id)
+            log.write(f"{time.perf_counter_ns()} stall {lag * 1000:.0f} ms so far, main thread at:\n")
+            log.write("".join(traceback.format_stack(frame)) if frame else "  (no frame)\n")
+            log.flush()
+
+
+async def tick(ticks):
+    while True:
+        ticks[0], ticks[1] = time.perf_counter(), False
+        await asyncio.sleep(0.01)
 
 
 POINTER_STEP = 20  # pixels per knob detent; shortcut: fixed step, add acceleration if F7 corner time fails
@@ -168,9 +196,14 @@ async def main(args):
         key_file.write_text(client.client_key)
     loop, queue = asyncio.get_running_loop(), asyncio.Queue()
     # Block-buffered files: a flush per line stalled the readers in fast spins (up to 235 ms on Windows).
-    with open("raw_reports.log", "a") as raw_log, open("presses.csv", "a", newline="") as f:
-        for pid in NAMES:
-            threading.Thread(target=reader, args=(pid, loop, queue, raw_log), daemon=True).start()
+    with open("raw_reports.log", "a") as raw_log, open("presses.csv", "a", newline="") as f, \
+            open("stalls.log", "a") as stall_log:
+        threads = [threading.Thread(target=reader, args=(pid, loop, queue, raw_log), daemon=True) for pid in NAMES]
+        ticks = [time.perf_counter(), False]
+        threads.append(threading.Thread(target=watchdog, args=(threading.get_ident(), ticks, stall_log), daemon=True))
+        for th in threads:
+            th.start()
+        ticker = asyncio.create_task(tick(ticks))
         print("waiting for modules (quit any other hub app if none show up)")
         out = csv.writer(f)
         if f.tell() == 0:
@@ -189,11 +222,16 @@ async def main(args):
         # Each event is sent without waiting for the previous TV reply, so fast dial spins do not queue up.
         # Sends still leave in press order: each task reaches its socket write in the order it was started.
         tasks = set()
-        while True:
-            t, module, action = await queue.get()
-            task = asyncio.create_task(handle(t, module, action, time.perf_counter_ns()))
-            tasks.add(task)
-            task.add_done_callback(tasks.discard)
+        try:
+            while True:
+                t, module, action = await queue.get()
+                task = asyncio.create_task(handle(t, module, action, time.perf_counter_ns()))
+                tasks.add(task)
+                task.add_done_callback(tasks.discard)
+        finally:
+            STOP.set()
+            for th in threads:
+                th.join(2)  # readers wake within 200 ms and close their own handles
 
 
 if __name__ == "__main__":
@@ -205,4 +243,7 @@ if __name__ == "__main__":
     ROTATED_180 = a.rotate180
     if not a.dry and not a.tv:
         p.error("--tv is required unless --dry")
-    asyncio.run(main(a))
+    try:
+        asyncio.run(main(a))
+    except KeyboardInterrupt:
+        print("stopped")

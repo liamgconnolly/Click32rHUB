@@ -1,5 +1,6 @@
 tv_key.txt
 presses.csv
 raw_reports.log
+stalls.log
 __pycache__/
 .venv/
