@@ -129,22 +129,19 @@ def test_knob_brightness_eases_and_goes_dark():
     assert level == 0.0
 
 
-def test_recent_apps_and_layout():
-    from hub2tv import APP_KEYS, map_apps, remember_app
-    recent = []
-    assert remember_app(recent, "netflix") and remember_app(recent, "youtube.leanback.v4")
-    assert not remember_app(recent, "com.webos.app.home")
-    import hub2tv
-    hub2tv.system_apps.update({"com.webos.app.camera", "com.webos.app.livetv"})
-    assert not remember_app(recent, "com.webos.app.camera")
-    assert remember_app(recent, "com.webos.app.livetv")
-    recent.remove("com.webos.app.livetv")
-    assert remember_app(recent, "netflix") and recent == ["netflix", "youtube.leanback.v4"]
-    for i in range(10):
-        remember_app(recent, f"app{i}")
-    assert len(recent) == len(APP_KEYS) and recent[0] == "app9"
-    map_apps(recent)
-    assert KEY_MAP[3] == "APP:app9" and KEY_MAP[0] == "POWER" and KEY_MAP[12] == "BACK"
+def test_fixed_app_keys_and_logo():
+    import io
+    from PIL import Image
+    import icons
+    from hub2tv import APP_KEYS, KEY_MAP
+    assert APP_KEYS == [3, 4, 8, 9, 13, 14]
+    assert KEY_MAP[3] == "APP:com.apple.appletv" and KEY_MAP[14] == "APP:com.peacock.tv"
+    assert KEY_MAP[0] == "POWER" and KEY_MAP[12] == "BACK"
+    logo = io.BytesIO()
+    Image.new("RGB", (130, 80), (0, 200, 0)).save(logo, "PNG")
+    key = Image.open(io.BytesIO(icons.app_jpeg("Hulu", logo.getvalue())))
+    assert key.size == (72, 72) and key.getpixel((36, 36))[1] > 150  # logo fills the key
+    assert icons.app_jpeg("Hulu", None)[:2] == b"\xff\xd8"
 
 
 def test_dial_screen_is_a_240px_baseline_jpeg():

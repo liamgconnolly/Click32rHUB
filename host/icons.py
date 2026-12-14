@@ -8,6 +8,7 @@ BG = (20, 20, 24)
 COLOUR = {"POWER": (230, 30, 30), "HOME": (40, 110, 255), "BACK": (255, 140, 0), "ENTER": (0, 190, 60), "MUTE": (230, 30, 30),
           "VOLUMEUP": (255, 0, 255), "VOLUMEDOWN": (255, 0, 255)}
 WHITE = (255, 255, 255)
+ESPRESSO, BRASS = (43, 29, 22), (181, 148, 86)  # app keys, after mid-century TV cabinets
 
 
 def _font(size):
@@ -79,21 +80,16 @@ def jpeg(name, rotate_180=False):
 
 
 def app_jpeg(title, png, rotate_180=False):
-    """App key: the TV's own app icon on top, its name underneath; name only if there is no icon."""
-    img = Image.new("RGB", (SIZE, SIZE), BG)
+    """App key: the TV's own logo filling the key inside a thin brass frame; the name only if there is no logo."""
+    img = Image.new("RGB", (SIZE, SIZE), ESPRESSO)
     d = ImageDraw.Draw(img)
-    if png:
-        try:
-            icon = Image.open(io.BytesIO(png)).convert("RGBA")
-            icon.thumbnail((50, 50))
-            img.paste(icon, ((SIZE - icon.width) // 2, 3 + (50 - icon.height) // 2), icon)
-        except Exception:
-            png = None
-    text = title if len(title) <= 9 else title[:8] + "."
-    if png:
-        d.text((36, 63), text, font=_font(12), fill=WHITE, anchor="mm")
-    else:
+    try:
+        icon = Image.open(io.BytesIO(png)).convert("RGBA").resize((SIZE - 4, SIZE - 4), Image.LANCZOS)
+        img.paste(icon, (2, 2), icon)
+    except Exception:  # no icon or not an image
+        text = title if len(title) <= 9 else title[:8] + "."
         d.text((36, 36), text, font=_font(13), fill=WHITE, anchor="mm")
+    d.rectangle([0, 0, SIZE - 1, SIZE - 1], outline=BRASS, width=2)
     if rotate_180:
         img = img.rotate(180)
     buf = io.BytesIO()
