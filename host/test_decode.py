@@ -175,3 +175,19 @@ def test_more_pages_and_holds():
     assert key_repeats(s, 0) == [] and key_repeats(s, 400_000_000) == []
     assert key_repeats(s, 500_000_000) == ["POWER"] and key_repeats(s, 2_000_000_000) == []  # acts once
     hub2tv.tv_on[0] = False
+
+
+def test_connect_shows_tv_on_without_a_later_state_event(tmp_path, monkeypatch):
+    import asyncio
+    import types
+    import hub2tv
+    monkeypatch.setattr(hub2tv, "KEY_FILE", tmp_path / "key")
+    monkeypatch.setattr(hub2tv, "MAC_FILE", tmp_path / "mac")
+    hub2tv.tv_on[0] = False
+
+    async def connect():
+        pass  # state callbacks already ran inside here in real life; none come afterwards
+    client = types.SimpleNamespace(connect=connect, client_key="k", mac_addresses={},
+                                   tv_state=types.SimpleNamespace(is_on=True))
+    assert asyncio.run(hub2tv.connect(client)) and hub2tv.tv_on[0]
+    hub2tv.tv_on[0] = False

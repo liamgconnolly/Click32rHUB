@@ -511,6 +511,7 @@ async def load_app_info(tv, apps):
 
 
 MAC_FILE = pathlib.Path(__file__).with_name("tv_mac.txt")  # gitignored, like tv_key.txt
+KEY_FILE = pathlib.Path(__file__).with_name("tv_key.txt")
 
 
 async def connect(client, tries=3):
@@ -525,9 +526,10 @@ async def connect(client, tries=3):
                 print(f"TV not reachable ({e!r}); POWER wakes it")
                 return False
             await asyncio.sleep(wait)
-    pathlib.Path(__file__).with_name("tv_key.txt").write_text(client.client_key)
+    KEY_FILE.write_text(client.client_key)
     if client.mac_addresses:
         MAC_FILE.write_text("\n".join(client.mac_addresses.values()))
+    set_tv_on(bool(client.tv_state.is_on))  # the first state callbacks run inside connect(), before it counts as up
     return True
 
 
@@ -547,6 +549,7 @@ async def watch_tv(client):
     while it is off, poll every 5 s so a TV switched on with its own remote is picked up."""
     while True:
         if client.is_connected():
+            set_tv_on(bool(client.tv_state.is_on))
             await asyncio.sleep(5)
             continue
         answers = await tv_answers(client.host)
@@ -647,7 +650,7 @@ async def main(args):
     client = None
     if not args.dry:
         from aiowebostv import WebOsClient
-        key_file = pathlib.Path(__file__).with_name("tv_key.txt")
+        key_file = KEY_FILE
         client = WebOsClient(args.tv, key_file.read_text().strip() if key_file.exists() else None)
         client.signed_manifest = False  # webOS 25/26 can drop the old signed manifest without an error
         print("connecting; accept the prompt on the TV if one appears")
@@ -656,7 +659,7 @@ async def main(args):
             if state.apps and not app_info:  # first launch point list
                 await load_app_info(args.tv, state.apps)
                 leds.put(("keys", APP_KEYS))
-            set_tv_on(bool(state.is_on) and client.is_connected())
+            set_tv_on(bool(state.is_on))  # a dropped socket is caught by watch_tv
             inputs = state.inputs or {}
             live = {"INPUT": inputs.get(state.current_app_id, {}).get("label", "TV")[:10].upper(),
                     "SOUNDOUT": SOUND_OUTPUTS.get(state.sound_output, str(state.sound_output or "--"))[:10].upper(),
