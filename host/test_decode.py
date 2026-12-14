@@ -134,6 +134,11 @@ def test_recent_apps_and_layout():
     recent = []
     assert remember_app(recent, "netflix") and remember_app(recent, "youtube.leanback.v4")
     assert not remember_app(recent, "com.webos.app.home")
+    import hub2tv
+    hub2tv.system_apps.update({"com.webos.app.camera", "com.webos.app.livetv"})
+    assert not remember_app(recent, "com.webos.app.camera")
+    assert remember_app(recent, "com.webos.app.livetv")
+    recent.remove("com.webos.app.livetv")
     assert remember_app(recent, "netflix") and recent == ["netflix", "youtube.leanback.v4"]
     for i in range(10):
         remember_app(recent, f"app{i}")

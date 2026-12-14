@@ -36,12 +36,14 @@ KEY_MAP = {  # volume and mute live on the dial; columns 4 and 5 hold the six mo
 APP_KEYS = [3, 4, 8, 9, 13, 14]  # most recent first, as the user sees the keys
 RECENT_FILE = pathlib.Path(__file__).with_name("recent_apps.txt")  # gitignored
 SKIP_APPS = {"", "com.webos.app.home", "com.webos.app.homeconnect", "com.webos.app.livemenuplayer"}
+KEEP_SYSTEM = ("com.webos.app.livetv", "com.webos.app.hdmi")  # system apps that are worth a key
+system_apps = set()  # launch points the TV marks systemApp (Storage Manager, Camera, ...)
 app_info = {}  # app id -> (title, icon PNG bytes or None), filled from the TV's launch points
 
 
 def remember_app(recent, app_id):
     """Most recent first, six at most, no launcher/home entries. Returns True if the list changed."""
-    if not app_id or app_id in SKIP_APPS:
+    if not app_id or app_id in SKIP_APPS or (app_id in system_apps and not app_id.startswith(KEEP_SYSTEM)):
         return False
     new = [app_id] + [a for a in recent if a != app_id]
     new = new[:len(APP_KEYS)]
@@ -455,9 +457,11 @@ async def main(args):
             changed = False
             if state.apps and not app_info:  # first launch point list: titles and icons, seed short history
                 await load_app_info(client, state.apps)
-                for app_id in list(state.apps)[::-1]:
-                    if len(recent) < len(APP_KEYS) and app_id not in recent and app_id not in SKIP_APPS:
-                        recent.append(app_id)
+                system_apps.update(i for i, a in state.apps.items() if a.get("systemApp"))
+                seed = [i for i in state.apps if i not in system_apps and i not in SKIP_APPS]  # launcher order
+                recent[:] = [i for i in recent if i not in system_apps or i.startswith(KEEP_SYSTEM)]
+                recent.extend(i for i in seed if i not in recent)
+                del recent[len(APP_KEYS):]
                 changed = True
             if state.current_app_id != on_state.last:
                 on_state.last = state.current_app_id
