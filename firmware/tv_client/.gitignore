@@ -6,3 +6,4 @@ managed_components/
 dependencies.lock
 /test/test_proto
 /cJSON/
+build_qtpy/

@@ -8,6 +8,13 @@
 #include "freertos/task.h"
 #include "driver/uart.h"
 #include "driver/uart_vfs.h"
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+#include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_vfs.h"
+#define console_read(c) usb_serial_jtag_read_bytes((c), 1, portMAX_DELAY)
+#else
+#define console_read(c) uart_read_bytes(CONSOLE_UART, (c), 1, portMAX_DELAY)
+#endif
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
@@ -116,7 +123,7 @@ static int read_line(char *buf, int n) {
   int len = 0;
   for (;;) {
     uint8_t c;
-    if (uart_read_bytes(CONSOLE_UART, &c, 1, portMAX_DELAY) != 1) continue;
+    if (console_read(&c) != 1) continue;
     if (c == '\r' || c == '\n') {
       buf[len] = '\0';
       if (len) putchar('\n');
@@ -193,8 +200,14 @@ void app_main(void) {
   }
   ESP_ERROR_CHECK(err);
 
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG // QT Py ESP32-S3: its only port is the native USB
+  usb_serial_jtag_driver_config_t usb = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+  ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&usb));
+  usb_serial_jtag_vfs_use_driver();
+#else
   ESP_ERROR_CHECK(uart_driver_install(CONSOLE_UART, 256, 0, 0, NULL, 0));
   uart_vfs_dev_use_driver(CONSOLE_UART);
+#endif
 
   printf("\nLG webOS TV client. Type 'help'.\n");
   lgtv_init();

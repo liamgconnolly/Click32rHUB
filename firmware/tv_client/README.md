@@ -79,6 +79,19 @@ cd test
 gcc -I../main -I../cJSON test_proto.c ../main/lgtv_proto.c ../cJSON/cJSON.c -o test_proto && ./test_proto
 ```
 
+## Adafruit QT Py ESP32-S3 (N4R2)
+
+Its only USB port is the native USB, so this build puts the console and flashing on it (USB-Serial-JTAG) and
+sets 4 MB flash. Use a separate build folder:
+```
+idf.py -B build_qtpy -DSDKCONFIG=build_qtpy/sdkconfig -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.qtpy" set-target esp32s3 build
+idf.py -B build_qtpy -p COM7 flash monitor
+```
+(use the COM port Windows shows for the board). No boot button needed while this firmware runs; if a flash ever
+fails, hold BOOT, tap RESET, release BOOT and flash again. In VSCodium, add `-DSDKCONFIG_DEFAULTS=...` and
+`-DSDKCONFIG=...` under the extension's build flags setting (`idf.cmakeCompilerArgs`), or use the
+ESP-IDF terminal with the commands above. This build cannot host the MasterHUB (the port is the console).
+
 ## Flash
 
 Classic ESP32 board: plug it in and run `idf.py -p COM5 flash monitor` (Linux: `/dev/ttyUSB0`). The board's

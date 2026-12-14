@@ -1,0 +1,5 @@
+# Adafruit QT Py ESP32-S3 (N4R2): 4 MB flash; console and flashing over the native USB port (USB-Serial-JTAG).
+# Add after the normal defaults: -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.qtpy" (see README.md).
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
