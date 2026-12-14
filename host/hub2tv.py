@@ -80,32 +80,48 @@ def decode(pid, report, state):
     return []
 
 
-def open_modules():
-    mods = {}
-    for d in hid.enumerate(VID):
-        if d["product_id"] in NAMES and d["product_id"] not in mods:
-            dev = hid.device()
-            dev.open_path(d["path"])
-            mods[d["product_id"]] = dev
-    for pid, cmd in SOFTWARE_MODE.items():
-        if pid in mods:
-            for _ in range(2):  # send twice ~600 ms apart, as hubdeck does
-                mods[pid].send_feature_report(bytes(cmd).ljust(FEATURE_LEN, b"\0"))
-                time.sleep(0.6)
-    if KEYS in mods:
+def open_module(pid):
+    """Open and initialise one module; None if it is not plugged in. Re-run after every replug."""
+    path = next((d["path"] for d in hid.enumerate(VID, pid)), None)
+    if path is None:
+        return None
+    dev = hid.device()
+    dev.open_path(path)
+    if pid in SOFTWARE_MODE:
+        for _ in range(2):  # send twice ~600 ms apart, as hubdeck does
+            dev.send_feature_report(bytes(SOFTWARE_MODE[pid]).ljust(FEATURE_LEN, b"\0"))
+            time.sleep(0.6)
+    if pid == KEYS:
         import icons
         for idx in range(15):  # idx as the user sees it; unmapped keys go black
             name = KEY_MAP.get(idx)
             data = icons.jpeg(name, ROTATED_180) if name else icons.blank()
             for pkt in image_packets(view(idx), data):
-                mods[KEYS].write(pkt)
-    return mods
+                dev.write(pkt)
+    return dev
 
 
-def reader(pid, dev, loop, queue, raw_log):
-    state = {}
+def reader(pid, loop, queue, raw_log):
+    """One thread per module type: (re)opens it, so a module can be pulled and reseated while running."""
+    dev, state = None, {}
     while True:
-        report = bytes(dev.read(64, 1000))
+        if dev is None:
+            try:
+                dev = open_module(pid)
+            except OSError:
+                dev = None
+            if dev is None:
+                time.sleep(1)
+                continue
+            print(f"{NAMES[pid]}: ready")
+            state = {}
+        try:
+            report = bytes(dev.read(64, 1000))
+        except OSError as e:
+            print(f"{NAMES[pid]}: lost ({e}), waiting for it to come back")
+            dev.close()
+            dev = None
+            continue
         if not report:
             continue
         t = time.perf_counter_ns()
@@ -141,8 +157,6 @@ async def send(client, action):
 
 
 async def main(args):
-    mods = open_modules()
-    print("found:", ", ".join(NAMES[p] for p in mods) or "nothing (is another hub app running?)")
     client = None
     if not args.dry:
         from aiowebostv import WebOsClient
@@ -155,14 +169,13 @@ async def main(args):
     loop, queue = asyncio.get_running_loop(), asyncio.Queue()
     # Block-buffered files: a flush per line stalled the readers in fast spins (up to 235 ms on Windows).
     with open("raw_reports.log", "a") as raw_log, open("presses.csv", "a", newline="") as f:
-        for pid, dev in mods.items():
-            threading.Thread(target=reader, args=(pid, dev, loop, queue, raw_log), daemon=True).start()
+        for pid in NAMES:
+            threading.Thread(target=reader, args=(pid, loop, queue, raw_log), daemon=True).start()
+        print("waiting for modules (quit any other hub app if none show up)")
         out = csv.writer(f)
         if f.tell() == 0:
             out.writerow(["t_event_ns", "module", "action", "t_dequeue_ns", "t_ack_ns", "latency_ms", "error"])
-        while True:
-            t, module, action = await queue.get()
-            t_dq = time.perf_counter_ns()  # t_dq - t = time waiting in the queue behind earlier events
+        async def handle(t, module, action, t_dq):
             err = ""
             if client:
                 try:
@@ -172,6 +185,15 @@ async def main(args):
             ack = time.perf_counter_ns()
             out.writerow([t, module, action, t_dq, ack, round((ack - t) / 1e6, 1), err])
             print(f"{module:8} {action:11} {(ack - t) / 1e6:6.1f} ms (queued {(t_dq - t) / 1e6:.1f}) {err}")
+
+        # Each event is sent without waiting for the previous TV reply, so fast dial spins do not queue up.
+        # Sends still leave in press order: each task reaches its socket write in the order it was started.
+        tasks = set()
+        while True:
+            t, module, action = await queue.get()
+            task = asyncio.create_task(handle(t, module, action, time.perf_counter_ns()))
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
 
 
 if __name__ == "__main__":
