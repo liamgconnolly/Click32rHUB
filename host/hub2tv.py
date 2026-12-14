@@ -55,7 +55,6 @@ PAGE_KEYS = list(PAGES[0])
 KEY_MAP.update(PAGES[0])
 page = {"n": 0, "used": 0.0}  # open page, last input time (back to main after PAGE_IDLE_S)
 PAGE_IDLE_S = 30
-CLOSES_PAGE = {"INPUT", "SETTINGS", "MENU", "RESET"}  # one-shot keys; playback and cycling keys stay
 sublabel = {}  # action -> live state shown under its name (current input, DIM level, ...)
 DIM_LEVELS = {"LOW": 35, "MED": 60, "HIGH": 100}
 SOUND_OUTPUTS = {"tv_speaker": "TV", "external_arc": "ARC", "bt_soundbar": "BT"}
@@ -642,8 +641,6 @@ async def main(args):
                 if local(action):
                     console.put(f"{module:8} {action:11} page {page['n']}")
                     continue
-                if action in CLOSES_PAGE and page["n"]:
-                    show_page(0)
                 task = asyncio.create_task(handle(t, module, action, time.perf_counter_ns()))
                 tasks.add(task)
                 task.add_done_callback(tasks.discard)
