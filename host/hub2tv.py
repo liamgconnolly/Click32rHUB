@@ -28,11 +28,33 @@ FEATURE_LEN = 32  # report id + 31 bytes
 
 # Draft button map (F10, for Liam to change). Keys: index 0 is top-left as you look at the hub, 5 per row.
 ROTATED_180 = False  # --rotate180 if the keys module sits upside down in the base
-KEY_MAP = {
-    0: "HOME", 1: "UP", 2: "BACK", 3: "VOLUMEUP", 4: "MUTE",
-    5: "LEFT", 6: "ENTER", 7: "RIGHT", 8: "VOLUMEDOWN", 9: "POWER",
-    11: "DOWN",
+KEY_MAP = {  # volume and mute live on the dial; columns 4 and 5 hold the six most recent apps
+    0: "POWER", 1: "UP",
+    5: "LEFT", 6: "ENTER", 7: "RIGHT",
+    10: "HOME", 11: "DOWN", 12: "BACK",
 }
+APP_KEYS = [3, 4, 8, 9, 13, 14]  # most recent first, as the user sees the keys
+RECENT_FILE = pathlib.Path(__file__).with_name("recent_apps.txt")  # gitignored
+SKIP_APPS = {"", "com.webos.app.home", "com.webos.app.homeconnect", "com.webos.app.livemenuplayer"}
+app_info = {}  # app id -> (title, icon PNG bytes or None), filled from the TV's launch points
+
+
+def remember_app(recent, app_id):
+    """Most recent first, six at most, no launcher/home entries. Returns True if the list changed."""
+    if not app_id or app_id in SKIP_APPS:
+        return False
+    new = [app_id] + [a for a in recent if a != app_id]
+    new = new[:len(APP_KEYS)]
+    changed = new != recent
+    recent[:] = new
+    return changed
+
+
+def map_apps(recent):
+    for idx in APP_KEYS:
+        KEY_MAP.pop(idx, None)
+    for idx, app_id in zip(APP_KEYS, recent):
+        KEY_MAP[idx] = "APP:" + app_id
 OUT_LEN, CHUNK = 320, 312  # keys output report (incl. report id) and JPEG bytes per packet
 
 
@@ -105,13 +127,20 @@ def key_repeats(state, now):
 BASE = 0x01F6
 LED_GROUP = {BASE: 0, KNOBS: 2}  # 02 2D <group> <idx> R G B <save=0>; base idx 0, knobs 0-2 (hubdeck PROTOCOL.md)
 BASE_LEVEL = 0.12  # base edge dim
-KNOB_WINDOW_S, KNOB_FULL_RATE = 0.5, 20.0  # knob ring brightness = detents/s over the window, full at 20/s
+KNOB_WINDOW_S, KNOB_FULL_RATE, KNOB_MAX = 0.5, 50.0, 0.6  # target = detents/s over the window, full at 50/s
+KNOB_ATTACK, KNOB_RELEASE, GAMMA = 0.25, 0.12, 2.2  # per 40 ms step toward the target; perceptual -> LED
 
 
-def knob_level(times, now):
-    """0 when the knob has been still for a window; else 0.15..1.0 with spin speed (a press counts as one detent)."""
+def knob_target(times, now):
+    """Perceived brightness 0..KNOB_MAX from spin speed (a press counts as one detent); 0 when still."""
     rate = sum(1 for t in times if now - t <= KNOB_WINDOW_S) / KNOB_WINDOW_S
-    return 0.0 if rate == 0 else min(1.0, 0.15 + rate / KNOB_FULL_RATE)
+    return KNOB_MAX * min(1.0, rate / KNOB_FULL_RATE) ** 0.5 if rate else 0.0
+
+
+def knob_step(shown, target):
+    """One smoothing step: eases toward the target instead of jumping; snaps to 0 when nearly dark."""
+    nxt = shown + (target - shown) * (KNOB_ATTACK if target > shown else KNOB_RELEASE)
+    return 0.0 if target == 0 and nxt < 0.02 else nxt
 APP_COLOUR = {  # foreground app id (substring) -> colour; first match wins
     "netflix": (229, 9, 20), "youtube": (255, 0, 0), "disney": (20, 60, 210), "amazon": (0, 168, 225),
     "hulu": (28, 231, 131), "hbo": (100, 40, 220), "max": (100, 40, 220), "plex": (229, 160, 13),
@@ -131,7 +160,21 @@ def scale(rgb, level):
 def led_worker():
     """Owns its own HID handles for base and knobs (a write on the reader's handle waits for its read)."""
     handles, colour = {}, (255, 255, 255)
-    events, shown = {0: [], 1: [], 2: []}, {0: 0.0, 1: 0.0, 2: 0.0}  # per knob: recent event times, level sent
+    events = {0: [], 1: [], 2: []}  # per knob: recent event times
+    shown, sent = {0: 0.0, 1: 0.0, 2: 0.0}, {0: None, 1: None, 2: None}  # eased level, last colour written
+
+    def out_keys(pkt):
+        dev = handles.get(KEYS)
+        if dev is None:
+            path = next((d["path"] for d in hid.enumerate(VID, KEYS)), None)
+            if path is None:
+                return
+            dev = handles[KEYS] = hid.device()
+            dev.open_path(path)
+        try:
+            dev.write(pkt)
+        except OSError:
+            handles.pop(KEYS).close()
 
     def out(pid, cmd, idx, *vals):
         dev = handles.get(pid)
@@ -155,7 +198,7 @@ def led_worker():
     out(KNOBS, 0x2D, 0, 0, 0, 0)
     while not STOP.is_set():
         try:
-            kind, arg = leds.get(timeout=0.1)
+            kind, arg = leds.get(timeout=0.04)
         except thread_queue.Empty:
             kind = None
         now = time.monotonic()
@@ -164,15 +207,32 @@ def led_worker():
         elif kind == "app":
             colour = app_colour(arg)
             out(BASE, 0x2D, 0, *scale(colour, BASE_LEVEL))
-            shown = {i: -1.0 if v else 0.0 for i, v in shown.items()}  # repaint lit rings in the new colour
+            sent = {i: None for i in sent}  # repaint lit rings in the new colour
+        elif kind == "keys":
+            paint_keys(out_keys, arg)
         for i in events:
             events[i] = [t for t in events[i] if now - t <= KNOB_WINDOW_S]
-            level = knob_level(events[i], now)
-            if abs(level - shown[i]) >= 0.1 or (level == 0) != (shown[i] == 0):
-                out(KNOBS, 0x2D, i, *scale(colour, level))
-                shown[i] = level
+            shown[i] = knob_step(shown[i], knob_target(events[i], now))
+            rgb = scale(colour, shown[i] ** GAMMA)
+            if rgb != sent[i]:
+                out(KNOBS, 0x2D, i, *rgb)
+                sent[i] = rgb
     for dev in handles.values():
         dev.close()
+
+
+def paint_keys(write, idxs):
+    """Upload the images for keys idxs (as the user sees them); unmapped keys go black."""
+    import icons
+    for idx in idxs:
+        name = KEY_MAP.get(idx)
+        if name and name.startswith("APP:"):
+            title, png = app_info.get(name[4:], (name[4:], None))
+            data = icons.app_jpeg(title, png, ROTATED_180)
+        else:
+            data = icons.jpeg(name, ROTATED_180) if name else icons.blank()
+        for pkt in image_packets(view(idx), data):
+            write(pkt)
 
 
 def open_module(pid):
@@ -187,12 +247,7 @@ def open_module(pid):
             dev.send_feature_report(bytes(SOFTWARE_MODE[pid]).ljust(FEATURE_LEN, b"\0"))
             time.sleep(0.6)
     if pid == KEYS:
-        import icons
-        for idx in range(15):  # idx as the user sees it; unmapped keys go black
-            name = KEY_MAP.get(idx)
-            data = icons.jpeg(name, ROTATED_180) if name else icons.blank()
-            for pkt in image_packets(view(idx), data):
-                dev.write(pkt)
+        paint_keys(dev.write, range(15))
     return dev
 
 
@@ -297,6 +352,21 @@ async def volume_step(client, d):
     await asyncio.shield(vol["batch"])  # returns once the batch holding this step is acknowledged
 
 
+async def load_app_info(client, apps):
+    """Titles and icons of the TV's apps; an icon that will not load leaves a text-only key."""
+    import urllib.request
+
+    def fetch(url):
+        try:
+            with urllib.request.urlopen(url, timeout=3) as r:
+                return r.read()
+        except Exception:
+            return None
+    for app_id, a in apps.items():
+        url = a.get("largeIcon") or a.get("icon")
+        app_info[app_id] = (a.get("title", app_id), await asyncio.to_thread(fetch, url) if url else None)
+
+
 MAC_FILE = pathlib.Path(__file__).with_name("tv_mac.txt")  # gitignored, like tv_key.txt
 
 
@@ -337,6 +407,8 @@ async def send(client, action):
     global playing
     if action == "POWER":
         await power(client)
+    elif action.startswith("APP:"):
+        await client.launch_app(action[4:])
     elif action in MOVES:
         await client.move(*MOVES[action])
     elif action == "CLICK":
@@ -361,10 +433,25 @@ async def main(args):
         client.signed_manifest = False  # webOS 25/26 can drop the old signed manifest without an error
         print("connecting; accept the prompt on the TV if one appears")
 
-        async def on_state(state):  # base colour follows the foreground app
+        recent = RECENT_FILE.read_text().split() if RECENT_FILE.exists() else []
+        map_apps(recent)
+
+        async def on_state(state):  # base colour and the recent-app keys follow the foreground app
+            changed = False
+            if state.apps and not app_info:  # first launch point list: titles and icons, seed short history
+                await load_app_info(client, state.apps)
+                for app_id in list(state.apps)[::-1]:
+                    if len(recent) < len(APP_KEYS) and app_id not in recent and app_id not in SKIP_APPS:
+                        recent.append(app_id)
+                changed = True
             if state.current_app_id != on_state.last:
                 on_state.last = state.current_app_id
                 leds.put(("app", state.current_app_id))
+                changed |= remember_app(recent, state.current_app_id)
+            if changed:
+                RECENT_FILE.write_text("\n".join(recent))
+                map_apps(recent)
+                leds.put(("keys", APP_KEYS))
         on_state.last = None
         await client.register_state_update_callback(on_state)
         await connect(client)

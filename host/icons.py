@@ -78,6 +78,29 @@ def jpeg(name, rotate_180=False):
     return buf.getvalue()
 
 
+def app_jpeg(title, png, rotate_180=False):
+    """App key: the TV's own app icon on top, its name underneath; name only if there is no icon."""
+    img = Image.new("RGB", (SIZE, SIZE), BG)
+    d = ImageDraw.Draw(img)
+    if png:
+        try:
+            icon = Image.open(io.BytesIO(png)).convert("RGBA")
+            icon.thumbnail((50, 50))
+            img.paste(icon, ((SIZE - icon.width) // 2, 3 + (50 - icon.height) // 2), icon)
+        except Exception:
+            png = None
+    text = title if len(title) <= 9 else title[:8] + "."
+    if png:
+        d.text((36, 63), text, font=_font(12), fill=WHITE, anchor="mm")
+    else:
+        d.text((36, 36), text, font=_font(13), fill=WHITE, anchor="mm")
+    if rotate_180:
+        img = img.rotate(180)
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=90, progressive=False)
+    return buf.getvalue()
+
+
 def blank():
     buf = io.BytesIO()
     Image.new("RGB", (SIZE, SIZE), (0, 0, 0)).save(buf, "JPEG", quality=90)

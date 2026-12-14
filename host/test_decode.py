@@ -115,9 +115,28 @@ def test_app_colours():
     assert scale((255, 0, 100), 0.12) == (31, 0, 12)
 
 
-def test_knob_level_follows_speed():
-    from hub2tv import knob_level
-    assert knob_level([], 10.0) == 0.0
-    assert knob_level([9.9], 10.0) == 0.15 + 2 / 20  # one detent in 0.5 s = 2/s
-    assert knob_level([10.0 - i * 0.01 for i in range(20)], 10.0) == 1.0  # 40/s, capped
-    assert knob_level([9.0], 10.0) == 0.0  # older than the window: dark
+def test_knob_brightness_eases_and_goes_dark():
+    from hub2tv import KNOB_MAX, knob_step, knob_target
+    assert knob_target([], 10.0) == 0.0
+    assert 0 < knob_target([9.9], 10.0) < knob_target([10.0 - i * 0.02 for i in range(20)], 10.0) <= KNOB_MAX
+    level, steps = 0.0, []
+    for _ in range(10):
+        level = knob_step(level, KNOB_MAX)
+        steps.append(level)
+    assert all(b - a < 0.16 for a, b in zip([0.0] + steps, steps))  # no big jumps
+    for _ in range(60):
+        level = knob_step(level, 0.0)
+    assert level == 0.0
+
+
+def test_recent_apps_and_layout():
+    from hub2tv import APP_KEYS, map_apps, remember_app
+    recent = []
+    assert remember_app(recent, "netflix") and remember_app(recent, "youtube.leanback.v4")
+    assert not remember_app(recent, "com.webos.app.home")
+    assert remember_app(recent, "netflix") and recent == ["netflix", "youtube.leanback.v4"]
+    for i in range(10):
+        remember_app(recent, f"app{i}")
+    assert len(recent) == len(APP_KEYS) and recent[0] == "app9"
+    map_apps(recent)
+    assert KEY_MAP[3] == "APP:app9" and KEY_MAP[0] == "POWER" and KEY_MAP[12] == "BACK"

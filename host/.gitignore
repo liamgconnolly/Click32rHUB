@@ -5,3 +5,4 @@ stalls.log
 __pycache__/
 .venv/
 tv_mac.txt
+recent_apps.txt
