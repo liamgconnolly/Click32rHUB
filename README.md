@@ -13,6 +13,7 @@ ESP32-S3 and a battery.
 ## 
 ## 
 
+[![Licence: AGPL-3.0-or-later](https://img.shields.io/badge/licence-AGPL--3.0--or--later-blue)](LICENSE)
 ![Hardware: Cooler Master MasterHUB](https://img.shields.io/badge/hardware-Cooler%20Master%20MasterHUB-555)
 ![TV: LG webOS (tested on C5)](https://img.shields.io/badge/TV-LG%20webOS%20(tested%20on%20C5)-a50034)
 ![Host: Windows and Linux](https://img.shields.io/badge/host-Windows%20%7C%20Linux-0078d4)
@@ -21,7 +22,7 @@ ESP32-S3 and a battery.
 
 [What it does](#what-it-does) · [Using it](#using-it) · [How it works](#how-it-works) ·
 [Principles](#principles) · [Layout](#repository-layout) · [Building](#building-and-testing) · [Roadmap](#roadmap) ·
-[Credits](#prior-art-and-credits)
+[Licence](#licence-and-credits)
 
 </div>
 
@@ -147,7 +148,12 @@ The firmware is built with ESP-IDF 6.1:
 - [ ] Battery board, deep sleep and motion wake; measured days per charge
 - [ ] 3D-printed case
 
-## Prior art and credits
+## Licence and credits
+
+AGPL-3.0-or-later; see [LICENSE](LICENSE). Click32rHUB is Copyright (C) 2026 Liam G. Connolly. Anyone may use,
+change and share it, but changed versions, including ones run as a network service, must be shared under the same
+licence.
+
 
 - [Przemotar/hubdeck](https://github.com/Przemotar/hubdeck): the open MasterHUB driver whose protocol notes made this
   possible.
