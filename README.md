@@ -150,7 +150,8 @@ The firmware is built with ESP-IDF 6.1:
 
 ## Licence and credits
 
-AGPL-3.0-or-later; see [LICENSE](LICENSE). Click32rHUB is Copyright (C) 2026 Liam G. Connolly. Anyone may use,
+Code: AGPL-3.0-or-later; see [LICENSE](LICENSE). Hardware design files (case, schematics, wiring), once they are
+added: CERN-OHL-S-2.0; see [LICENSE-HARDWARE](LICENSE-HARDWARE). Click32rHUB is Copyright (C) 2026 Liam G. Connolly. Anyone may use,
 change and share it, but changed versions, including ones run as a network service, must be shared under the same
 licence.
 
