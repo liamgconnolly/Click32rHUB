@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/keypad.png" width="640" alt="Click32rHUB key screens and dial screen: POWER, arrows, OK, HOME, BACK, MORE and six app keys, and a dial showing volume 35">
+<img src="docs/logo.png" width="280" alt="Click32rHUB logo: an illustrated MasterHUB with labelled key screens, three glowing knobs and a dial showing volume 35">
 
 ## 
 ## 
@@ -45,6 +45,8 @@ It comes in two stages:
 > with Cooler Master or LG.
 
 ## What it does
+
+<p align="center"><img src="docs/keypad.png" width="640" alt="The key screens and dial screen as drawn by the PC remote: POWER, arrows, OK, HOME, BACK, MORE and six app keys, and a dial showing volume 35"></p>
 
 | Control | Main page | MORE pages |
 |---|---|---|
@@ -112,7 +114,7 @@ the ESP32 and power choices.
 host/                    the PC remote (uv project, Python 3.12): hub2tv.py, key and dial images, tests, TV probes
 firmware/tv_client/      ESP-IDF: LG webOS client with a serial console (ESP32-S3 and classic ESP32)
 firmware/tr003_hub_probe/  ESP-IDF: TinyUSB host probe for the MasterHUB on an ESP32-S3
-docs/                    architecture and this page's picture
+docs/                    architecture, the logo and the key screen picture
 LESSONS.md               project rules learned the hard way
 ```
 
