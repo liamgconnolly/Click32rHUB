@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/logo.png" width="280" alt="Click32rHUB logo: an illustrated MasterHUB with labelled key screens, three glowing knobs and a dial showing volume 35">
+<img src="docs/logo.jpg" width="800" alt="Click32rHUB banner: a mid-century TV remote morphing into a MasterHUB with labelled key screens, three glowing knobs and a dial showing volume 35">
 
 ## 
 ## 
@@ -166,5 +166,6 @@ licence.
   [Pillow](https://python-pillow.org/), [TinyUSB](https://github.com/hathach/tinyusb) and
   [ESP-IDF](https://github.com/espressif/esp-idf), under their own licences.
 
-MasterHUB is a trademark of Cooler Master; LG and webOS are trademarks of LG Electronics. App logos shown on the keys
+MasterHUB is a trademark of Cooler Master; Zenith and Space Command are trademarks of their owner, shown in the banner
+as a nod to the classic remote; LG and webOS are trademarks of LG Electronics. App logos shown on the keys
 are fetched from the TV at run time and are never stored in this repository.
